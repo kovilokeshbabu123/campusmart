@@ -40,6 +40,11 @@ import {
   saveStudentProfileToFirestore,
 } from './firebase';
 import {
+  deleteMeetingFromFirestore,
+  saveMeetingToFirestore,
+  subscribeToMeetingsFromFirestore,
+} from './firebaseSync';
+import {
   BRAND_ASSETS,
   CampusNotification,
   MeetingNotification,
@@ -509,6 +514,26 @@ export default function App() {
   }, [studentProfile?.department, studentProfile?.yearOfStudy, pushCampusNotification]);
 
   useEffect(() => {
+    const unsubscribe = subscribeToMeetingsFromFirestore(
+      (cloudMeetings) => {
+        if (cloudMeetings.length === 0) return;
+        setMeetings((prev) => {
+          const map = new Map<string, MeetingNotification>();
+          for (const m of cloudMeetings) map.set(m.id, m);
+          for (const m of prev) {
+            if (!map.has(m.id)) map.set(m.id, m);
+          }
+          return Array.from(map.values());
+        });
+      },
+      () => {
+        // keep /api/meetings and cached local meetings if offline
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
     let active = true;
     void fetch('/api/vendor/status')
       .then((res) => (res.ok ? res.json() : null))
@@ -567,6 +592,12 @@ export default function App() {
     const savedMeeting = data.meeting;
     seenMeetingIdsRef.current.add(savedMeeting.id);
     setMeetings((prev) => [savedMeeting, ...prev.filter((m) => m.id !== savedMeeting.id)]);
+    if (
+      firebaseUser?.emailVerified &&
+      firebaseUser.email === 'kovilokeshbabu123@gmail.com'
+    ) {
+      void saveMeetingToFirestore(firebaseUser.uid, savedMeeting).catch(() => {});
+    }
     const mtgNotif = buildNotificationFromMeeting(savedMeeting);
     pushCampusNotification({
       category: mtgNotif.category,
@@ -609,6 +640,12 @@ export default function App() {
     }
     setMeetings((prev) => prev.filter((m) => m.id !== id));
     setAcknowledgedMeetingIds((prev) => prev.filter((item) => item !== id));
+    if (
+      firebaseUser?.emailVerified &&
+      firebaseUser.email === 'kovilokeshbabu123@gmail.com'
+    ) {
+      void deleteMeetingFromFirestore(id).catch(() => {});
+    }
   };
 
   const unreadRelevantMeetings = useMemo(
@@ -844,7 +881,7 @@ export default function App() {
               href="#sell"
               className="hover:text-emerald-700 underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0"
             >
-              Sell
+              Sell &amp; Rent
             </a>
             <a
               href="#college-events"
@@ -958,7 +995,7 @@ export default function App() {
           >
             {[
               { href: '#campus-hero', label: 'Campus Home' },
-              { href: '#sell', label: 'Sell' },
+              { href: '#sell', label: 'Sell & Rent' },
               { href: '#college-events', label: 'Event Pass' },
               {
                 href: '#meeting-notifications',
@@ -1065,8 +1102,8 @@ export default function App() {
                 Sell Smart. Buy Easy. Share More.
               </h1>
               <p className="text-base text-slate-600 mt-4 max-w-lg leading-relaxed">
-                Exclusively for VEMU Institute of Technology students — buy and sell textbooks, lab
-                aprons, drafters, and calculators (₹20–₹100) with clear return dates.
+                Exclusively for VEMU Institute of Technology students — buy, sell, and rent
+                textbooks, lab aprons, drafters, and calculators (₹20–₹100) with clear return dates.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 mt-7">
@@ -1076,14 +1113,14 @@ export default function App() {
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <PlusCircle className="w-4 h-4" />
-                  <span>Sell an Item</span>
+                  <span>Sell or Rent Item</span>
                 </button>
 
                 <a
                   href="#sell"
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-300 hover:border-emerald-600 text-slate-900 font-display font-semibold text-sm transition-colors whitespace-nowrap"
                 >
-                  <span>Browse for Sale</span>
+                  <span>Browse Sell &amp; Rent</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
               </div>
@@ -1196,10 +1233,36 @@ export default function App() {
           studentProfile={studentProfile}
           onStudentProfileChange={handleProfileChange}
           onNotify={pushCampusNotification}
+          firebaseUser={
+            firebaseUser
+              ? {
+                  uid: firebaseUser.uid,
+                  emailVerified: firebaseUser.emailVerified,
+                  email: firebaseUser.email,
+                }
+              : null
+          }
+          onRequestGoogleSignIn={() => {
+            setGuestDismissedLogin(false);
+            setLoginPageOpen(true);
+          }}
         />
         <CollegeEventsSection
           studentProfile={studentProfile}
           onNotify={pushCampusNotification}
+          firebaseUser={
+            firebaseUser
+              ? {
+                  uid: firebaseUser.uid,
+                  emailVerified: firebaseUser.emailVerified,
+                  email: firebaseUser.email,
+                }
+              : null
+          }
+          onRequestGoogleSignIn={() => {
+            setGuestDismissedLogin(false);
+            setLoginPageOpen(true);
+          }}
         />
         <MeetingNotificationsSection
           meetings={meetings}
@@ -1223,6 +1286,19 @@ export default function App() {
           studentProfile={studentProfile}
           onFulfillSellRequest={handleOpenPrefilledSell}
           onNotify={pushCampusNotification}
+          firebaseUser={
+            firebaseUser
+              ? {
+                  uid: firebaseUser.uid,
+                  emailVerified: firebaseUser.emailVerified,
+                  email: firebaseUser.email,
+                }
+              : null
+          }
+          onRequestGoogleSignIn={() => {
+            setGuestDismissedLogin(false);
+            setLoginPageOpen(true);
+          }}
         />
         <CampusGoogleMapSection />
         <BrandReferencesSection />
@@ -1330,7 +1406,7 @@ export default function App() {
           </div>
           <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 font-medium text-slate-600">
             <a href="#sell" className="hover:text-emerald-700 transition-colors">
-              Sell
+              Sell &amp; Rent
             </a>
             <a href="#college-events" className="hover:text-emerald-700 transition-colors">
               Event Pass

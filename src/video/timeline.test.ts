@@ -40,6 +40,10 @@ import {
   buildUpiPaymentUri,
   buildWebSmsLaunchUrl,
   calculateAttendanceMargin,
+  MAX_RENT_DEPOSIT_INR,
+  RENT_PERIOD_OPTIONS,
+  calculateCartDepositTotal,
+  calculateCartPayableTotal,
   calculateCartTotal,
   calculateOrderHistoryStats,
   clamp01,
@@ -47,10 +51,12 @@ import {
   detectMobilePlatform,
   filterMarketplaceItems,
   filterOrdersForHistory,
+  formatListingPriceLabel,
   formatReturnDateLabel,
   formatTimecode,
   getEarliestReturnDate,
   getIsoDateDaysFromNow,
+  getListingModeBadgeLabel,
   getListingSaleStatus,
   getNextUpcomingReturnOrder,
   getNotificationCategoryLabel,
@@ -1801,6 +1807,121 @@ test('return time slots, countdown labels, soonest sort, upcoming return order, 
     assert.ok(reqSms.includes('2026'));
   }
 });
+
+test('rent listings enforce deposit bounds, format period labels, filter cleanly, and include refundable deposits in orders', () => {
+  assert.ok(RENT_PERIOD_OPTIONS.some((o) => o.value === 'week' && o.shortLabel === '/week'));
+  assert.equal(MAX_RENT_DEPOSIT_INR, 500);
+
+  // Rejects invalid deposit above max
+  const badDeposit = validateAndCreateListing({
+    title: 'Scientific Calculator',
+    category: 'Calculators & Stationery',
+    mode: 'Rent',
+    priceInr: 30,
+    rentPeriod: 'day',
+    depositInr: 750,
+    department: 'CSE · 2nd Year',
+    condition: ITEM_CONDITIONS[1],
+    seller: 'Manoj K',
+    pickupSpot: CAMPUS_PICKUP_SPOTS[0],
+    sellerPhone: '9876543210',
+    returnByDate: '2026-12-28',
+    requireReturnDate: true,
+    minReturnDate: '2026-12-22',
+  });
+  assert.equal(badDeposit.ok, false);
+
+  // Legacy Exchange mode is still forced to Buy (Sell-only + Rent)
+  const forcedSell = validateAndCreateListing({
+    title: 'Engineering Physics Book',
+    category: 'Engineering Books',
+    mode: 'Exchange',
+    priceInr: 45,
+    department: 'ECE · 2nd Year',
+    condition: ITEM_CONDITIONS[1],
+    seller: 'Lakshmi P',
+    pickupSpot: CAMPUS_PICKUP_SPOTS[1],
+    sellerPhone: '9876543211',
+    returnByDate: '2026-12-29',
+    requireReturnDate: true,
+    minReturnDate: '2026-12-22',
+    idSeed: 'sell-forced',
+  });
+  assert.equal(forcedSell.ok, true);
+  if (!forcedSell.ok) return;
+  assert.equal(forcedSell.item.mode, 'Buy');
+  assert.equal(formatListingPriceLabel(forcedSell.item), '₹45');
+  assert.equal(getListingModeBadgeLabel(forcedSell.item.mode), 'For Sale');
+
+  // Valid Rent listing with weekly rate and optional deposit
+  const rentRes = validateAndCreateListing({
+    title: 'Omega Mini Drafter Rental',
+    category: 'Drafters & Drawing Tools',
+    mode: 'Rent',
+    priceInr: 35,
+    rentPeriod: 'week',
+    depositInr: 100,
+    department: 'MECH · 3rd Year',
+    condition: ITEM_CONDITIONS[1],
+    seller: 'Harish V',
+    pickupSpot: CAMPUS_PICKUP_SPOTS[2],
+    sellerPhone: '9876543212',
+    sellerUpiNumber: '',
+    returnByDate: '2026-12-29',
+    returnTime: 'After Labs · 4:15 PM',
+    requireReturnDate: true,
+    minReturnDate: '2026-12-22',
+    idSeed: 'rent-1',
+  });
+  assert.equal(rentRes.ok, true);
+  if (!rentRes.ok) return;
+  assert.equal(rentRes.item.mode, 'Rent');
+  assert.equal(rentRes.item.rentPeriod, 'week');
+  assert.equal(rentRes.item.depositInr, 100);
+  assert.equal(formatListingPriceLabel(rentRes.item), '₹35/week');
+  assert.equal(getListingModeBadgeLabel(rentRes.item.mode), 'For Rent');
+
+  const rentSms = buildSellerListingSmsMessage(rentRes.item);
+  assert.ok(rentSms.includes('for rent'));
+  assert.ok(rentSms.includes('₹35/week'));
+  assert.ok(rentSms.includes('₹100 refundable deposit'));
+
+  // Mode filtering & search for "rent"
+  const catalog = [forcedSell.item, rentRes.item];
+  assert.equal(filterMarketplaceItems(catalog, 'All', 'All', '').length, 2);
+  assert.equal(filterMarketplaceItems(catalog, 'All', 'Rent', '').length, 1);
+  assert.equal(filterMarketplaceItems(catalog, 'All', 'Buy', '').length, 1);
+  assert.equal(filterMarketplaceItems(catalog, 'All', 'All', 'rent').length, 1);
+
+  // Mixed cart deposit + payable totals
+  assert.equal(calculateCartTotal(catalog), 80);
+  assert.equal(calculateCartDepositTotal(catalog), 100);
+  assert.equal(calculateCartPayableTotal(catalog), 180);
+
+  const ordRes = validateAndCreateOrder({
+    studentName: 'Sneha Reddy',
+    rollNumber: '234M1A0544',
+    phoneNumber: '9123456789',
+    paymentMethod: 'Cash on Pickup',
+    pickupSpot: CAMPUS_PICKUP_SPOTS[2],
+    timeSlot: PICKUP_TIME_SLOTS[1],
+    items: catalog,
+    returnByDate: '2026-12-28',
+    requireReturnDate: true,
+    minReturnDate: '2026-12-22',
+    orderNumberSeed: 9021,
+    pickupPinSeed: 4512,
+  });
+  assert.equal(ordRes.ok, true);
+  if (ordRes.ok) {
+    assert.equal(ordRes.order.depositTotalInr, 100);
+    assert.equal(ordRes.order.totalInr, 180);
+    const ordSms = buildOrderSmsMessage(ordRes.order);
+    assert.ok(ordSms.includes('₹180'));
+    assert.ok(ordSms.includes('₹100 refundable deposit'));
+  }
+});
+
 
 
 

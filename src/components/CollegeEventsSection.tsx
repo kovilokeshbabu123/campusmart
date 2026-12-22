@@ -31,13 +31,27 @@ import { AddEventPanel } from './AddEventPanel';
 import type { CampusNotifyPayload } from './MarketplacePreview';
 import { PaymentQrCode } from './PaymentQrCode';
 import { SmsAlertAction } from './SmsAlertAction';
+import {
+  deleteEventFromFirestore,
+  saveEventToFirestore,
+  subscribeToEventsFromFirestore,
+} from '../firebase';
+import {
+  deleteEventPassFromFirestore,
+  saveEventPassToFirestore,
+  subscribeToEventPassesFromFirestore,
+  updateEventPassCheckInFirestore,
+} from '../firebaseSync';
 
 const EVENT_PASSES_STORAGE_KEY = 'campusmart_vemu_event_passes_v1';
 const CUSTOM_EVENTS_STORAGE_KEY = 'campusmart_vemu_custom_events_v1';
+const ADMIN_EMAIL = 'kovilokeshbabu123@gmail.com';
 
 interface CollegeEventsSectionProps {
   studentProfile: StudentRegistration | null;
   onNotify?: (payload: CampusNotifyPayload) => void;
+  firebaseUser?: { uid: string; emailVerified: boolean; email: string | null } | null;
+  onRequestGoogleSignIn?: () => void;
 }
 
 function EventGateQr({ payload, passId }: { payload: string; passId: string }) {
@@ -84,6 +98,8 @@ function EventGateQr({ payload, passId }: { payload: string; passId: string }) {
 export function CollegeEventsSection({
   studentProfile,
   onNotify,
+  firebaseUser = null,
+  onRequestGoogleSignIn,
 }: CollegeEventsSectionProps) {
   const [category, setCategory] = useState<EventCategory>('All');
   const [passes, setPasses] = useState<EventStudentPass[]>(() => {
@@ -111,6 +127,9 @@ export function CollegeEventsSection({
     }
     return [];
   });
+  const [cloudEvents, setCloudEvents] = useState<CollegeEvent[]>([]);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncingLocal, setSyncingLocal] = useState(false);
 
   const [selectedEvent, setSelectedEvent] = useState<CollegeEvent | null>(null);
   const [showAddEvent, setShowAddEvent] = useState(false);
@@ -137,6 +156,41 @@ export function CollegeEventsSection({
   }, [customEvents]);
 
   useEffect(() => {
+    const unsubscribe = subscribeToEventsFromFirestore(
+      (events) => {
+        setCloudEvents(events);
+      },
+      () => {
+        // Keep local events visible if Firestore is temporarily unreachable
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  const verifiedUid = firebaseUser && firebaseUser.emailVerified ? firebaseUser.uid : null;
+
+  useEffect(() => {
+    if (!verifiedUid) return;
+    const unsubscribe = subscribeToEventPassesFromFirestore(
+      verifiedUid,
+      (cloudPasses) => {
+        setPasses((prev) => {
+          const map = new Map<string, EventStudentPass>();
+          for (const p of cloudPasses) map.set(p.passId, p);
+          for (const p of prev) {
+            if (!map.has(p.passId)) map.set(p.passId, p);
+          }
+          return Array.from(map.values());
+        });
+      },
+      () => {
+        // keep local passes visible if offline
+      },
+    );
+    return unsubscribe;
+  }, [verifiedUid]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(EVENT_PASSES_STORAGE_KEY, JSON.stringify(passes));
     } catch {
@@ -160,7 +214,33 @@ export function CollegeEventsSection({
     }
   }, [studentProfile]);
 
-  const allEvents = customEvents;
+  const isGoogleVerified = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isAdminUser = Boolean(
+    isGoogleVerified && firebaseUser?.email === ADMIN_EMAIL,
+  );
+  const canDeleteEvent = (evt: CollegeEvent) =>
+    !evt.ownerUid || isAdminUser || evt.ownerUid === firebaseUser?.uid;
+
+  const allEvents = useMemo(() => {
+    const map = new Map<string, CollegeEvent>();
+    for (const evt of cloudEvents) {
+      map.set(evt.id, evt);
+    }
+    for (const evt of customEvents) {
+      map.set(evt.id, evt);
+    }
+    return Array.from(map.values());
+  }, [cloudEvents, customEvents]);
+
+  const localOnlyEvents = useMemo(() => {
+    const cloudIds = new Set(cloudEvents.map((e) => e.id));
+    return customEvents.filter((evt) => !evt.ownerUid && !cloudIds.has(evt.id));
+  }, [cloudEvents, customEvents]);
+
+  const removableEvents = useMemo(
+    () => allEvents.filter(canDeleteEvent),
+    [allEvents, isAdminUser, firebaseUser?.uid],
+  );
 
   const filteredEvents = useMemo(
     () =>
@@ -193,13 +273,51 @@ export function CollegeEventsSection({
     setError(null);
   };
 
+  const handleSyncLocalEventsToCloud = async () => {
+    if (!isGoogleVerified || !firebaseUser || localOnlyEvents.length === 0) return;
+    setSyncingLocal(true);
+    setSyncNotice(null);
+    let syncedCount = 0;
+    try {
+      const updatedIds = new Set<string>();
+      for (const evt of localOnlyEvents) {
+        await saveEventToFirestore(firebaseUser.uid, evt);
+        updatedIds.add(evt.id);
+        syncedCount += 1;
+      }
+      setCustomEvents((prev) =>
+        prev.map((evt) =>
+          updatedIds.has(evt.id) ? { ...evt, ownerUid: firebaseUser.uid } : evt,
+        ),
+      );
+      setSyncNotice(
+        `Synced ${syncedCount} event${syncedCount === 1 ? '' : 's'} to all devices.`,
+      );
+    } catch {
+      setSyncNotice('Could not sync local events right now. Please try again.');
+    } finally {
+      setSyncingLocal(false);
+    }
+  };
+
   const handlePublishEvent = (newEvent: CollegeEvent) => {
-    setCustomEvents((prev) => [newEvent, ...prev]);
+    const taggedEvent: CollegeEvent =
+      isGoogleVerified && firebaseUser ? { ...newEvent, ownerUid: firebaseUser.uid } : newEvent;
+    setCustomEvents((prev) => [taggedEvent, ...prev]);
     setCategory('All');
     setShowAddEvent(false);
+    setSyncNotice(null);
+    const syncSuffix = isGoogleVerified
+      ? ' — synced to all devices.'
+      : ' — saved on this device only. Sign in with Google to show on other devices.';
     setEventBanner(
-      `Published "${newEvent.title}" (₹${newEvent.passPriceInr} · ${newEvent.venue}) — students can now get passes below.`,
+      `Published "${newEvent.title}" (₹${newEvent.passPriceInr} · ${newEvent.venue})${syncSuffix}`,
     );
+    if (isGoogleVerified && firebaseUser) {
+      void saveEventToFirestore(firebaseUser.uid, taggedEvent).catch(() => {
+        setSyncNotice('Saved on this device, but cloud sync failed. Check your connection and retry.');
+      });
+    }
     onNotify?.({
       category: 'Events',
       severity: 'info',
@@ -212,16 +330,36 @@ export function CollegeEventsSection({
   };
 
   const handleRemoveCustomEvent = (eventId: string) => {
+    const target = allEvents.find((evt) => evt.id === eventId);
+    if (target && !canDeleteEvent(target)) return;
     setCustomEvents((prev) => prev.filter((evt) => evt.id !== eventId));
+    setCloudEvents((prev) => prev.filter((evt) => evt.id !== eventId));
     if (selectedEvent?.id === eventId) {
       setSelectedEvent(null);
+    }
+    if (target?.ownerUid && isGoogleVerified) {
+      void deleteEventFromFirestore(eventId).catch(() => {
+        // ignore if already removed
+      });
     }
   };
 
   const handleRemoveAllEvents = () => {
-    setCustomEvents([]);
-    setSelectedEvent(null);
+    const toDeleteCloud = removableEvents.filter((evt) => Boolean(evt.ownerUid));
+    const toRemoveIds = new Set(removableEvents.map((evt) => evt.id));
+    setCustomEvents((prev) => prev.filter((evt) => !toRemoveIds.has(evt.id)));
+    setCloudEvents((prev) => prev.filter((evt) => !toRemoveIds.has(evt.id)));
+    if (selectedEvent && toRemoveIds.has(selectedEvent.id)) {
+      setSelectedEvent(null);
+    }
     setEventBanner(null);
+    if (isGoogleVerified) {
+      for (const evt of toDeleteCloud) {
+        void deleteEventFromFirestore(evt.id).catch(() => {
+          // ignore
+        });
+      }
+    }
   };
 
   const handleIssuePass = (e: FormEvent) => {
@@ -248,6 +386,9 @@ export function CollegeEventsSection({
 
     setError(null);
     setPasses((prev) => [result.pass, ...prev]);
+    if (verifiedUid) {
+      void saveEventPassToFirestore(verifiedUid, result.pass).catch(() => {});
+    }
     setLatestPassId(result.pass.passId);
     setSelectedEvent(null);
     setShowPasses(true);
@@ -264,6 +405,9 @@ export function CollegeEventsSection({
 
   const handleCancelPass = (passId: string) => {
     setPasses((prev) => prev.filter((p) => p.passId !== passId));
+    if (verifiedUid) {
+      void deleteEventPassFromFirestore(verifiedUid, passId).catch(() => {});
+    }
   };
 
   const handleTogglePassCheckIn = (passId: string) => {
@@ -272,6 +416,9 @@ export function CollegeEventsSection({
     setPasses((prev) =>
       prev.map((p) => (p.passId === passId ? { ...p, checkedIn: nextChecked } : p)),
     );
+    if (verifiedUid) {
+      void updateEventPassCheckInFirestore(verifiedUid, passId, nextChecked).catch(() => {});
+    }
     if (target) {
       onNotify?.({
         category: 'Events',
@@ -423,17 +570,76 @@ export function CollegeEventsSection({
       {eventBanner && (
         <div
           data-testid="event-published-banner"
-          className="mb-6 flex items-center justify-between gap-4 rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-medium text-emerald-900"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-medium text-emerald-900"
         >
           <span className="inline-flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
             {eventBanner}
           </span>
+          <div className="flex items-center gap-2">
+            {!isGoogleVerified && onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                data-testid="event-sync-signin-btn"
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Sign in with Google
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setEventBanner(null)}
+              aria-label="Dismiss event confirmation"
+              className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {localOnlyEvents.length > 0 && !eventBanner && (
+        <div
+          data-testid="events-local-only-notice"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-medium text-amber-900"
+        >
+          <span>
+            {localOnlyEvents.length} event{localOnlyEvents.length === 1 ? ' is' : 's are'} saved on this device only and won&apos;t show on other devices until synced.
+          </span>
+          {isGoogleVerified ? (
+            <button
+              type="button"
+              disabled={syncingLocal}
+              onClick={() => void handleSyncLocalEventsToCloud()}
+              data-testid="sync-local-events-btn"
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {syncingLocal ? 'Syncing...' : `Sync ${localOnlyEvents.length} to All Devices`}
+            </button>
+          ) : (
+            onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                data-testid="sync-local-events-signin-btn"
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Sign in with Google to Sync
+              </button>
+            )
+          )}
+        </div>
+      )}
+
+      {syncNotice && (
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-medium text-sky-900">
+          <span>{syncNotice}</span>
           <button
             type="button"
-            onClick={() => setEventBanner(null)}
-            aria-label="Dismiss event confirmation"
-            className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            onClick={() => setSyncNotice(null)}
+            aria-label="Dismiss event sync notice"
+            className="p-1 rounded-md text-sky-700 hover:bg-sky-100 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -880,15 +1086,17 @@ export function CollegeEventsSection({
             Showing {filteredEvents.length} of {allEvents.length} scheduled college event
             {allEvents.length === 1 ? '' : 's'}
           </span>
-          <button
-            type="button"
-            onClick={handleRemoveAllEvents}
-            data-testid="remove-all-events-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Remove All Events</span>
-          </button>
+          {removableEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRemoveAllEvents}
+              data-testid="remove-all-events-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Remove All Events</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -999,7 +1207,7 @@ export function CollegeEventsSection({
                         <span>Get Student Pass</span>
                       </button>
                     )}
-                    {evt.isCustomEvent && (
+                    {evt.isCustomEvent && canDeleteEvent(evt) && (
                       <button
                         type="button"
                         onClick={() => handleRemoveCustomEvent(evt.id)}

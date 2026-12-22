@@ -39,10 +39,24 @@ import {
 } from '../video/timeline';
 import type { CampusNotifyPayload } from './MarketplacePreview';
 import type { SellItemPrefill } from './SellItemPanel';
+import {
+  deleteItemRequestFromFirestore,
+  deleteLostFoundFromFirestore,
+  deleteStudyNoteFromFirestore,
+  saveItemRequestToFirestore,
+  saveLostFoundToFirestore,
+  saveStudyNoteToFirestore,
+  subscribeToItemRequestsFromFirestore,
+  subscribeToLostFoundFromFirestore,
+  subscribeToStudyNotesFromFirestore,
+  updateItemRequestStatusFirestore,
+  updateLostFoundResolvedFirestore,
+} from '../firebaseSync';
 
 const REQUESTS_STORAGE_KEY = 'campusmart_vemu_requests_v1';
 const LOST_FOUND_STORAGE_KEY = 'campusmart_vemu_lost_found_v1';
 const STUDY_NOTES_STORAGE_KEY = 'campusmart_vemu_study_notes_v1';
+const ADMIN_EMAIL = 'kovilokeshbabu123@gmail.com';
 
 type HubTab = 'requests' | 'lost-found' | 'notes';
 
@@ -50,6 +64,8 @@ interface CampusCommunitySectionProps {
   studentProfile: StudentRegistration | null;
   onFulfillSellRequest: (prefill: SellItemPrefill) => void;
   onNotify?: (payload: CampusNotifyPayload) => void;
+  firebaseUser?: { uid: string; emailVerified: boolean; email: string | null } | null;
+  onRequestGoogleSignIn?: () => void;
 }
 
 const HUB_CATEGORIES = MARKETPLACE_CATEGORIES.filter(
@@ -60,6 +76,8 @@ export function CampusCommunitySection({
   studentProfile,
   onFulfillSellRequest,
   onNotify,
+  firebaseUser = null,
+  onRequestGoogleSignIn,
 }: CampusCommunitySectionProps) {
   const [activeTab, setActiveTab] = useState<HubTab>('requests');
   const [searchQuery, setSearchQuery] = useState('');
@@ -103,6 +121,11 @@ export function CampusCommunitySection({
     }
     return [];
   });
+  const [cloudRequests, setCloudRequests] = useState<ItemRequestPost[]>([]);
+  const [cloudLostFound, setCloudLostFound] = useState<LostFoundPost[]>([]);
+  const [cloudNotes, setCloudNotes] = useState<StudyNotePost[]>([]);
+  const [hubSyncNotice, setHubSyncNotice] = useState<string | null>(null);
+  const [syncingHub, setSyncingHub] = useState(false);
 
   // Filters
   const [lfFilter, setLfFilter] = useState<'All' | 'Lost' | 'Found' | 'Active'>('All');
@@ -179,9 +202,114 @@ export function CampusCommunitySection({
     }
   }, [studyNotes]);
 
+  useEffect(() => {
+    const unsubReq = subscribeToItemRequestsFromFirestore(setCloudRequests, () => {});
+    const unsubLf = subscribeToLostFoundFromFirestore(setCloudLostFound, () => {});
+    const unsubNotes = subscribeToStudyNotesFromFirestore(setCloudNotes, () => {});
+    return () => {
+      unsubReq();
+      unsubLf();
+      unsubNotes();
+    };
+  }, []);
+
+  const isGoogleVerified = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isAdminUser = Boolean(isGoogleVerified && firebaseUser?.email === ADMIN_EMAIL);
+  const canManagePost = (ownerUid?: string) =>
+    !ownerUid || isAdminUser || ownerUid === firebaseUser?.uid;
+
+  const mergedRequests = useMemo(() => {
+    const map = new Map<string, ItemRequestPost>();
+    for (const r of cloudRequests) map.set(r.id, r);
+    for (const r of requests) map.set(r.id, r);
+    return Array.from(map.values());
+  }, [cloudRequests, requests]);
+
+  const mergedLostFound = useMemo(() => {
+    const map = new Map<string, LostFoundPost>();
+    for (const p of cloudLostFound) map.set(p.id, p);
+    for (const p of lostFoundPosts) map.set(p.id, p);
+    return Array.from(map.values());
+  }, [cloudLostFound, lostFoundPosts]);
+
+  const mergedNotes = useMemo(() => {
+    const map = new Map<string, StudyNotePost>();
+    for (const n of cloudNotes) map.set(n.id, n);
+    for (const n of studyNotes) map.set(n.id, n);
+    return Array.from(map.values());
+  }, [cloudNotes, studyNotes]);
+
+  const localOnlyHubCount = useMemo(() => {
+    const reqIds = new Set(cloudRequests.map((r) => r.id));
+    const lfIds = new Set(cloudLostFound.map((p) => p.id));
+    const noteIds = new Set(cloudNotes.map((n) => n.id));
+    return (
+      requests.filter((r) => !r.ownerUid && !reqIds.has(r.id)).length +
+      lostFoundPosts.filter((p) => !p.ownerUid && !lfIds.has(p.id)).length +
+      studyNotes.filter((n) => !n.ownerUid && !noteIds.has(n.id)).length
+    );
+  }, [cloudRequests, cloudLostFound, cloudNotes, requests, lostFoundPosts, studyNotes]);
+
+  const handleSyncLocalHubToCloud = async () => {
+    if (!isGoogleVerified || !firebaseUser) return;
+    setSyncingHub(true);
+    setHubSyncNotice(null);
+    let count = 0;
+    try {
+      const reqCloudIds = new Set(cloudRequests.map((r) => r.id));
+      const lfCloudIds = new Set(cloudLostFound.map((p) => p.id));
+      const noteCloudIds = new Set(cloudNotes.map((n) => n.id));
+      const syncedReqIds = new Set<string>();
+      const syncedLfIds = new Set<string>();
+      const syncedNoteIds = new Set<string>();
+
+      for (const r of requests) {
+        if (!r.ownerUid && !reqCloudIds.has(r.id)) {
+          await saveItemRequestToFirestore(firebaseUser.uid, r);
+          syncedReqIds.add(r.id);
+          count += 1;
+        }
+      }
+      for (const p of lostFoundPosts) {
+        if (!p.ownerUid && !lfCloudIds.has(p.id)) {
+          await saveLostFoundToFirestore(firebaseUser.uid, p);
+          syncedLfIds.add(p.id);
+          count += 1;
+        }
+      }
+      for (const n of studyNotes) {
+        if (!n.ownerUid && !noteCloudIds.has(n.id)) {
+          await saveStudyNoteToFirestore(firebaseUser.uid, n);
+          syncedNoteIds.add(n.id);
+          count += 1;
+        }
+      }
+      if (syncedReqIds.size > 0) {
+        setRequests((prev) =>
+          prev.map((r) => (syncedReqIds.has(r.id) ? { ...r, ownerUid: firebaseUser.uid } : r)),
+        );
+      }
+      if (syncedLfIds.size > 0) {
+        setLostFoundPosts((prev) =>
+          prev.map((p) => (syncedLfIds.has(p.id) ? { ...p, ownerUid: firebaseUser.uid } : p)),
+        );
+      }
+      if (syncedNoteIds.size > 0) {
+        setStudyNotes((prev) =>
+          prev.map((n) => (syncedNoteIds.has(n.id) ? { ...n, ownerUid: firebaseUser.uid } : n)),
+        );
+      }
+      setHubSyncNotice(`Synced ${count} community post${count === 1 ? '' : 's'} to all devices.`);
+    } catch {
+      setHubSyncNotice('Could not sync community posts right now. Please try again.');
+    } finally {
+      setSyncingHub(false);
+    }
+  };
+
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return requests.filter((r) => {
+    return mergedRequests.filter((r) => {
       if (!q) return true;
       return (
         r.title.toLowerCase().includes(q) ||
@@ -190,11 +318,11 @@ export function CampusCommunitySection({
         r.department.toLowerCase().includes(q)
       );
     });
-  }, [requests, searchQuery]);
+  }, [mergedRequests, searchQuery]);
 
   const filteredLostFound = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return lostFoundPosts.filter((p) => {
+    return mergedLostFound.filter((p) => {
       if (lfFilter === 'Lost' && p.kind !== 'Lost') return false;
       if (lfFilter === 'Found' && p.kind !== 'Found') return false;
       if (lfFilter === 'Active' && p.resolved) return false;
@@ -205,11 +333,11 @@ export function CampusCommunitySection({
         p.description.toLowerCase().includes(q)
       );
     });
-  }, [lostFoundPosts, lfFilter, searchQuery]);
+  }, [mergedLostFound, lfFilter, searchQuery]);
 
   const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return studyNotes.filter((n) => {
+    return mergedNotes.filter((n) => {
       if (noteDeptFilter !== 'All' && n.department !== noteDeptFilter) return false;
       if (!q) return true;
       return (
@@ -219,7 +347,7 @@ export function CampusCommunitySection({
         n.department.toLowerCase().includes(q)
       );
     });
-  }, [studyNotes, noteDeptFilter, searchQuery]);
+  }, [mergedNotes, noteDeptFilter, searchQuery]);
 
   const handleSubmitRequest = (e: FormEvent) => {
     e.preventDefault();
@@ -239,7 +367,14 @@ export function CampusCommunitySection({
       return;
     }
     setReqError(null);
-    setRequests((prev) => [res.request, ...prev]);
+    const taggedReq: ItemRequestPost =
+      isGoogleVerified && firebaseUser ? { ...res.request, ownerUid: firebaseUser.uid } : res.request;
+    setRequests((prev) => [taggedReq, ...prev]);
+    if (isGoogleVerified && firebaseUser) {
+      void saveItemRequestToFirestore(firebaseUser.uid, taggedReq).catch(() => {
+        setHubSyncNotice('Saved locally, but cloud sync failed. Check your connection.');
+      });
+    }
     setReqTitle('');
     setReqBudget('60');
     setReqReturnDate('');
@@ -270,7 +405,14 @@ export function CampusCommunitySection({
       return;
     }
     setLfError(null);
-    setLostFoundPosts((prev) => [res.post, ...prev]);
+    const taggedPost: LostFoundPost =
+      isGoogleVerified && firebaseUser ? { ...res.post, ownerUid: firebaseUser.uid } : res.post;
+    setLostFoundPosts((prev) => [taggedPost, ...prev]);
+    if (isGoogleVerified && firebaseUser) {
+      void saveLostFoundToFirestore(firebaseUser.uid, taggedPost).catch(() => {
+        setHubSyncNotice('Saved locally, but cloud sync failed. Check your connection.');
+      });
+    }
     setLfItemName('');
     setLfDescription('');
     setShowCreateForm(false);
@@ -301,7 +443,14 @@ export function CampusCommunitySection({
       return;
     }
     setNoteError(null);
-    setStudyNotes((prev) => [res.note, ...prev]);
+    const taggedNote: StudyNotePost =
+      isGoogleVerified && firebaseUser ? { ...res.note, ownerUid: firebaseUser.uid } : res.note;
+    setStudyNotes((prev) => [taggedNote, ...prev]);
+    if (isGoogleVerified && firebaseUser) {
+      void saveStudyNoteToFirestore(firebaseUser.uid, taggedNote).catch(() => {
+        setHubSyncNotice('Saved locally, but cloud sync failed. Check your connection.');
+      });
+    }
     setNoteTitle('');
     setNoteSubjectCode('');
     setNoteSummary('');
@@ -318,8 +467,8 @@ export function CampusCommunitySection({
     });
   };
 
-  const openRequestsCount = requests.filter((r) => r.status === 'Open').length;
-  const activeLfCount = lostFoundPosts.filter((p) => !p.resolved).length;
+  const openRequestsCount = mergedRequests.filter((r) => r.status === 'Open').length;
+  const activeLfCount = mergedLostFound.filter((p) => !p.resolved).length;
 
   return (
     <section
@@ -359,6 +508,51 @@ export function CampusCommunitySection({
           </span>
         </button>
       </div>
+
+      {localOnlyHubCount > 0 && (
+        <div
+          data-testid="hub-local-only-notice"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-medium text-amber-900"
+        >
+          <span>
+            {localOnlyHubCount} community post{localOnlyHubCount === 1 ? ' is' : 's are'} saved on this device only and won&apos;t show on other devices until synced.
+          </span>
+          {isGoogleVerified ? (
+            <button
+              type="button"
+              disabled={syncingHub}
+              onClick={() => void handleSyncLocalHubToCloud()}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {syncingHub ? 'Syncing...' : `Sync ${localOnlyHubCount} to All Devices`}
+            </button>
+          ) : (
+            onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Sign in with Google to Sync
+              </button>
+            )
+          )}
+        </div>
+      )}
+
+      {hubSyncNotice && (
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-medium text-sky-900">
+          <span>{hubSyncNotice}</span>
+          <button
+            type="button"
+            onClick={() => setHubSyncNotice(null)}
+            aria-label="Dismiss community sync notice"
+            className="p-1 rounded-md text-sky-700 hover:bg-sky-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Tab & Filter Controls */}
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1005,57 +1199,93 @@ export function CampusCommunitySection({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      data-testid="hub-fulfill-sell-btn"
-                      onClick={() =>
-                        onFulfillSellRequest({
-                          title: req.title,
-                          category: req.category,
-                          pickupSpot: req.pickupSpot,
-                          priceInr: req.maxBudgetInr,
-                          returnByDate: req.returnByDate,
-                          nonce: Date.now(),
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>I Have This · Sell</span>
-                    </button>
-
-                    <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        data-testid="hub-fulfill-sell-btn"
                         onClick={() =>
-                          setRequests((prev) =>
-                            prev.map((item) =>
-                              item.id === req.id
-                                ? {
-                                    ...item,
-                                    status: item.status === 'Open' ? 'Fulfilled' : 'Open',
-                                  }
-                                : item,
-                            ),
-                          )
+                          onFulfillSellRequest({
+                            title: req.title,
+                            category: req.category,
+                            mode: 'Buy',
+                            pickupSpot: req.pickupSpot,
+                            priceInr: req.maxBudgetInr,
+                            returnByDate: req.returnByDate,
+                            nonce: Date.now(),
+                          })
                         }
-                        aria-label={`Toggle status for ${req.title}`}
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-emerald-700 hover:border-emerald-400 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>Sell</span>
                       </button>
                       <button
                         type="button"
+                        data-testid="hub-fulfill-rent-btn"
                         onClick={() =>
-                          setRequests((prev) => prev.filter((item) => item.id !== req.id))
+                          onFulfillSellRequest({
+                            title: req.title,
+                            category: req.category,
+                            mode: 'Rent',
+                            pickupSpot: req.pickupSpot,
+                            priceInr: req.maxBudgetInr,
+                            rentPeriod: 'day',
+                            returnByDate: req.returnByDate,
+                            nonce: Date.now(),
+                          })
                         }
-                        aria-label={`Delete request ${req.title}`}
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>Rent</span>
                       </button>
                     </div>
+
+                    {canManagePost(req.ownerUid) && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextStatus: 'Open' | 'Fulfilled' =
+                              req.status === 'Open' ? 'Fulfilled' : 'Open';
+                            setRequests((prev) =>
+                              prev.map((item) =>
+                                item.id === req.id ? { ...item, status: nextStatus } : item,
+                              ),
+                            );
+                            setCloudRequests((prev) =>
+                              prev.map((item) =>
+                                item.id === req.id ? { ...item, status: nextStatus } : item,
+                              ),
+                            );
+                            if (req.ownerUid && isGoogleVerified) {
+                              void updateItemRequestStatusFirestore(req.id, nextStatus).catch(
+                                () => {},
+                              );
+                            }
+                          }}
+                          aria-label={`Toggle status for ${req.title}`}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-emerald-700 hover:border-emerald-400 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRequests((prev) => prev.filter((item) => item.id !== req.id));
+                            setCloudRequests((prev) => prev.filter((item) => item.id !== req.id));
+                            if (req.ownerUid && isGoogleVerified) {
+                              void deleteItemRequestFromFirestore(req.id).catch(() => {});
+                            }
+                          }}
+                          aria-label={`Delete request ${req.title}`}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </article>
@@ -1140,31 +1370,48 @@ export function CampusCommunitySection({
                     </a>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLostFoundPosts((prev) =>
-                          prev.map((item) =>
-                            item.id === post.id ? { ...item, resolved: !item.resolved } : item,
-                          ),
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-500 cursor-pointer"
-                    >
-                      {post.resolved ? 'Reopen' : 'Mark Returned'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLostFoundPosts((prev) => prev.filter((item) => item.id !== post.id))
-                      }
-                      aria-label={`Delete ${post.itemName}`}
-                      className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {canManagePost(post.ownerUid) && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextResolved = !post.resolved;
+                          setLostFoundPosts((prev) =>
+                            prev.map((item) =>
+                              item.id === post.id ? { ...item, resolved: nextResolved } : item,
+                            ),
+                          );
+                          setCloudLostFound((prev) =>
+                            prev.map((item) =>
+                              item.id === post.id ? { ...item, resolved: nextResolved } : item,
+                            ),
+                          );
+                          if (post.ownerUid && isGoogleVerified) {
+                            void updateLostFoundResolvedFirestore(post.id, nextResolved).catch(
+                              () => {},
+                            );
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-500 cursor-pointer"
+                      >
+                        {post.resolved ? 'Reopen' : 'Mark Returned'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLostFoundPosts((prev) => prev.filter((item) => item.id !== post.id));
+                          setCloudLostFound((prev) => prev.filter((item) => item.id !== post.id));
+                          if (post.ownerUid && isGoogleVerified) {
+                            void deleteLostFoundFromFirestore(post.id).catch(() => {});
+                          }
+                        }}
+                        aria-label={`Delete ${post.itemName}`}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             ))}
@@ -1236,16 +1483,22 @@ export function CampusCommunitySection({
                     );
                   })()}
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStudyNotes((prev) => prev.filter((item) => item.id !== note.id))
-                    }
-                    aria-label={`Delete study note ${note.title}`}
-                    className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canManagePost(note.ownerUid) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudyNotes((prev) => prev.filter((item) => item.id !== note.id));
+                        setCloudNotes((prev) => prev.filter((item) => item.id !== note.id));
+                        if (note.ownerUid && isGoogleVerified) {
+                          void deleteStudyNoteFromFirestore(note.id).catch(() => {});
+                        }
+                      }}
+                      aria-label={`Delete study note ${note.title}`}
+                      className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

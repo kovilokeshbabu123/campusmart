@@ -5,10 +5,13 @@ import {
   ITEM_CONDITIONS,
   MARKETPLACE_CATEGORIES,
   MAX_LISTING_PRICE_INR,
+  MAX_RENT_DEPOSIT_INR,
   MIN_LISTING_PRICE_INR,
   MarketplaceCategory,
   MarketplaceItem,
+  RENT_PERIOD_OPTIONS,
   RETURN_TIME_SLOTS,
+  RentPeriod,
   StudentRegistration,
   formatReturnDateLabel,
   getIsoDateDaysFromNow,
@@ -20,8 +23,11 @@ import {
 export interface SellItemPrefill {
   title?: string;
   category?: Exclude<MarketplaceCategory, 'All'>;
+  mode?: 'Buy' | 'Rent';
   pickupSpot?: string;
   priceInr?: number;
+  rentPeriod?: RentPeriod;
+  depositInr?: number;
   returnByDate?: string;
   returnTime?: string;
   returnNote?: string;
@@ -87,6 +93,13 @@ const RETURN_DAY_PRESETS: readonly { label: string; days: number }[] = [
 
 export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: SellItemPanelProps) {
   const todayIso = getIsoDateDaysFromNow(0);
+  const [listingMode, setListingMode] = useState<'Buy' | 'Rent'>(prefill?.mode ?? 'Buy');
+  const [rentPeriod, setRentPeriod] = useState<RentPeriod>(prefill?.rentPeriod ?? 'day');
+  const [depositInput, setDepositInput] = useState(
+    typeof prefill?.depositInr === 'number' && prefill.depositInr > 0
+      ? String(prefill.depositInr)
+      : '',
+  );
   const [title, setTitle] = useState(prefill?.title ?? '');
   const [category, setCategory] = useState<Exclude<MarketplaceCategory, 'All'>>(
     prefill?.category ?? SELL_CATEGORIES[0],
@@ -127,6 +140,11 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
     if (!prefill) return;
     if (prefill.title) setTitle(prefill.title);
     if (prefill.category) setCategory(prefill.category);
+    if (prefill.mode === 'Rent' || prefill.mode === 'Buy') setListingMode(prefill.mode);
+    if (prefill.rentPeriod) setRentPeriod(prefill.rentPeriod);
+    if (typeof prefill.depositInr === 'number') {
+      setDepositInput(prefill.depositInr > 0 ? String(prefill.depositInr) : '');
+    }
     if (prefill.pickupSpot) setPickupSpot(prefill.pickupSpot);
     if (typeof prefill.priceInr === 'number') setPriceInput(String(prefill.priceInr));
     if (typeof prefill.returnByDate === 'string') setReturnByDate(prefill.returnByDate);
@@ -160,11 +178,14 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const parsedDeposit =
+      listingMode === 'Rent' && depositInput.trim() !== '' ? Number(depositInput) : 0;
     const res = validateAndCreateListing({
       title,
       category,
-      mode: 'Buy',
+      mode: listingMode,
       priceInr: Number(priceInput),
+      ...(listingMode === 'Rent' ? { rentPeriod, depositInr: parsedDeposit } : {}),
       department,
       condition,
       seller,
@@ -188,6 +209,7 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
     onPublish(res.item);
     setTitle('');
     setPriceInput('50');
+    setDepositInput('');
     setReturnByDate('');
     setReturnTime('');
     setReturnNote('');
@@ -196,26 +218,30 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
 
   const returnCountdown = getReturnDateCountdown(returnByDate, todayIso);
 
+  const isRent = listingMode === 'Rent';
+
   return (
     <div
       data-testid="sell-panel"
-      className="mb-8 bg-white border border-emerald-300 rounded-2xl p-6 shadow-sm"
+      className={`mb-8 bg-white border rounded-2xl p-6 shadow-sm ${
+        isRent ? 'border-sky-300' : 'border-emerald-300'
+      }`}
     >
       <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h3 className="font-display font-bold text-lg text-slate-900">
-            List an Item to Sell
+            {isRent ? 'List an Item for Rent' : 'List an Item to Sell'}
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
-            Sell textbooks, electronics, lab aprons, drafters, or stationery to fellow VEMU
-            students (₹{MIN_LISTING_PRICE_INR}–₹{MAX_LISTING_PRICE_INR}) and set when the item
-            should be returned.
+            {isRent
+              ? `Rent out textbooks, lab aprons, drafters, or calculators (₹${MIN_LISTING_PRICE_INR}–₹${MAX_LISTING_PRICE_INR}) with an optional refundable deposit and return date.`
+              : `Sell textbooks, electronics, lab aprons, drafters, or stationery to fellow VEMU students (₹${MIN_LISTING_PRICE_INR}–₹${MAX_LISTING_PRICE_INR}) and set when the item should be returned.`}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close sell item panel"
+          aria-label="Close listing panel"
           className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
         >
           <X className="w-4 h-4" />
@@ -223,8 +249,48 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
       </div>
 
       <form noValidate onSubmit={handleSubmit} className="pt-5 space-y-5">
-        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
-          <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick fill:</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+            role="group"
+            aria-label="Choose listing type"
+          >
+            <button
+              type="button"
+              data-testid="listing-mode-sell"
+              aria-pressed={!isRent}
+              onClick={() => {
+                setListingMode('Buy');
+                setError(null);
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                !isRent
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              Sell Item
+            </button>
+            <button
+              type="button"
+              data-testid="listing-mode-rent"
+              aria-pressed={isRent}
+              onClick={() => {
+                setListingMode('Rent');
+                setError(null);
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                isRent
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              Rent Out
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick fill:</span>
           {SELL_QUICK_TEMPLATES.map((tpl) => (
             <button
               key={tpl.label}
@@ -241,6 +307,7 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
               {tpl.label}
             </button>
           ))}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -282,13 +349,15 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className={`grid grid-cols-1 gap-4 ${isRent ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'}`}>
           <div>
             <label
               htmlFor="sell-price"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Price (₹{MIN_LISTING_PRICE_INR}–₹{MAX_LISTING_PRICE_INR})
+              {isRent
+                ? `Rent Price (₹${MIN_LISTING_PRICE_INR}–₹${MAX_LISTING_PRICE_INR})`
+                : `Price (₹${MIN_LISTING_PRICE_INR}–₹${MAX_LISTING_PRICE_INR})`}
             </label>
             <div className="relative">
               <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -308,6 +377,30 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
               />
             </div>
           </div>
+
+          {isRent && (
+            <div>
+              <label
+                htmlFor="sell-rent-period"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Rent Period
+              </label>
+              <select
+                id="sell-rent-period"
+                data-testid="sell-rent-period-select"
+                value={rentPeriod}
+                onChange={(e) => setRentPeriod(e.target.value as RentPeriod)}
+                className="w-full px-3.5 py-2 rounded-lg border border-sky-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                {RENT_PERIOD_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label} ({opt.shortLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label
@@ -351,6 +444,38 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
             </select>
           </div>
         </div>
+
+        {isRent && (
+          <div className="rounded-xl bg-sky-50/70 border border-sky-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-sky-950">
+                Refundable Security Deposit (Optional)
+              </p>
+              <p className="text-[11px] text-sky-800 mt-0.5">
+                Collected at pickup and returned when the student brings the item back (₹0–₹
+                {MAX_RENT_DEPOSIT_INR}).
+              </p>
+            </div>
+            <div className="relative sm:w-44 shrink-0">
+              <IndianRupee className="w-4 h-4 text-sky-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="sell-rent-deposit"
+                data-testid="sell-rent-deposit-input"
+                type="number"
+                min={0}
+                max={MAX_RENT_DEPOSIT_INR}
+                value={depositInput}
+                onChange={(e) => {
+                  setDepositInput(e.target.value);
+                  setError(null);
+                }}
+                placeholder="e.g. 100"
+                aria-label="Refundable security deposit in INR"
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-sky-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="rounded-xl bg-amber-50/60 border border-amber-200/80 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -477,7 +602,7 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
               htmlFor="sell-seller-name"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Seller Name
+              {isRent ? 'Owner Name' : 'Seller Name'}
             </label>
             <input
               id="sell-seller-name"
@@ -593,15 +718,18 @@ export function SellItemPanel({ profile, prefill = null, onPublish, onClose }: S
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
           <p className="text-xs text-slate-500">
-            Published items appear immediately on the VEMU sell board with your price and return
-            date.
+            {isRent
+              ? 'Published rentals appear immediately on the VEMU sell & rent board with your rate and return date.'
+              : 'Published items appear immediately on the VEMU sell & rent board with your price and return date.'}
           </p>
           <button
             type="submit"
             data-testid="sell-submit-btn"
-            className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+            className={`px-5 py-2.5 rounded-lg text-white font-display font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap ${
+              isRent ? 'bg-sky-600 hover:bg-sky-500' : 'bg-emerald-600 hover:bg-emerald-500'
+            }`}
           >
-            Publish Item for Sale
+            {isRent ? 'Publish Item for Rent' : 'Publish Item for Sale'}
           </button>
         </div>
       </form>

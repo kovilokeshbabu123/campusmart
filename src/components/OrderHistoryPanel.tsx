@@ -33,9 +33,11 @@ import {
   buildWhatsAppUri,
   calculateOrderHistoryStats,
   filterOrdersForHistory,
+  formatListingPriceLabel,
   formatReturnDateLabel,
   getEarliestReturnDate,
   getIsoDateDaysFromNow,
+  getListingModeBadgeLabel,
   getListingSaleStatus,
   getNextUpcomingReturnOrder,
   getReturnDateCountdown,
@@ -295,12 +297,12 @@ export function OrderHistoryPanel({
               <Clock className="w-4 h-4" />
             </span>
             <h3 className="font-display font-bold text-lg text-slate-900">
-              Order History &amp; My Sales
+              Order History &amp; My Listings
             </h3>
           </div>
           <p className="text-xs text-slate-600 mt-1">
-            Track confirmed orders, your active items for sale, return dates, and pickup PINs
-            across VEMU Institute of Technology.
+            Track confirmed sale and rental orders, your active listings, return dates, and pickup
+            PINs across VEMU Institute of Technology.
           </p>
         </div>
 
@@ -332,7 +334,7 @@ export function OrderHistoryPanel({
         <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3.5 space-y-1">
           <p className="text-[11px] font-semibold text-sky-800 uppercase tracking-wider flex items-center gap-1.5">
             <Tag className="w-3.5 h-3.5" />
-            Items for Sale
+            Items Listed
           </p>
           <p className="font-display font-bold text-xl text-sky-950 tabular-nums">
             {stats.totalListings} Listed
@@ -411,11 +413,11 @@ export function OrderHistoryPanel({
               }`}
             >
               <Tag className="w-3.5 h-3.5 text-sky-600" />
-              <span>My Sales Listings ({customListings.length})</span>
+              <span>My Listings ({customListings.length})</span>
             </button>
           </div>
 
-          {/* Quick Sell Item Action */}
+          {/* Quick Sell / Rent Action */}
           <button
             type="button"
             onClick={onOpenSellPanel}
@@ -423,7 +425,7 @@ export function OrderHistoryPanel({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer w-fit"
           >
             <PlusCircle className="w-3.5 h-3.5" />
-            <span>Sell an Item</span>
+            <span>Sell / Rent Item</span>
           </button>
         </div>
 
@@ -618,15 +620,30 @@ export function OrderHistoryPanel({
                             <div className="min-w-0">
                               <p className="font-medium text-slate-900 truncate">{item.title}</p>
                               <p className="text-[11px] text-slate-500">
-                                {item.category} · Seller: {item.seller}
+                                {item.category} · {getListingModeBadgeLabel(item.mode)} ·{' '}
+                                {item.mode === 'Rent' ? 'Owner' : 'Seller'}: {item.seller}
                               </p>
+                              {item.mode === 'Rent' && item.depositInr && item.depositInr > 0 && (
+                                <p className="text-[11px] text-sky-700 font-medium">
+                                  + ₹{item.depositInr} refundable deposit
+                                </p>
+                              )}
                             </div>
-                            <span className="font-mono text-xs font-bold text-slate-900 tabular-nums shrink-0">
-                              ₹{item.priceInr}
+                            <span
+                              className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                                item.mode === 'Rent' ? 'text-sky-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {formatListingPriceLabel(item)}
                             </span>
                           </div>
                         ))}
                       </div>
+                      {order.depositTotalInr && order.depositTotalInr > 0 && (
+                        <p className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5 font-medium">
+                          Order total includes ₹{order.depositTotalInr} refundable security deposit.
+                        </p>
+                      )}
                       {returnLabel && (
                         <div
                           data-testid="history-order-return-badge"
@@ -845,11 +862,11 @@ export function OrderHistoryPanel({
             <div className="py-12 text-center bg-slate-50/50 border border-dashed border-slate-200 rounded-xl p-6">
               <Tag className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="font-display font-bold text-slate-800 text-sm">
-                No Sales Listings Found
+                No Listings Found
               </p>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
                 {customListings.length === 0
-                  ? 'You have not listed any campus items for sale yet. Tap "Sell an Item" above to post engineering books, drawing tools, calculators, or aprons.'
+                  ? 'You have not listed any campus items for sale or rent yet. Tap "Sell / Rent Item" above to post engineering books, drawing tools, calculators, or aprons.'
                   : 'No listings match your search criteria.'}
               </p>
               <button
@@ -858,7 +875,7 @@ export function OrderHistoryPanel({
                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
-                <span>Post Your First Item for Sale</span>
+                <span>Post Your First Item</span>
               </button>
             </div>
           ) : (
@@ -901,7 +918,11 @@ export function OrderHistoryPanel({
                         </h4>
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {listing.category} · {listing.condition} · For Sale
+                        {listing.category} · {listing.condition} ·{' '}
+                        {getListingModeBadgeLabel(listing.mode)}
+                        {listing.mode === 'Rent' && listing.depositInr
+                          ? ` · ₹${listing.depositInr} deposit`
+                          : ''}
                       </p>
                     </div>
 
@@ -914,7 +935,9 @@ export function OrderHistoryPanel({
                               ? 'bg-sky-100 text-sky-900'
                               : isOrderPlaced
                                 ? 'bg-amber-100 text-amber-900'
-                                : 'bg-slate-100 text-slate-700'
+                                : listing.mode === 'Rent'
+                                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                                  : 'bg-slate-100 text-slate-700'
                         }`}
                       >
                         <BadgeCheck className="w-3.5 h-3.5" />
@@ -925,11 +948,15 @@ export function OrderHistoryPanel({
                               ? 'Picked Up'
                               : isOrderPlaced
                                 ? 'Order Placed'
-                                : 'For Sale'}
+                                : getListingModeBadgeLabel(listing.mode)}
                         </span>
                       </span>
-                      <span className="font-mono text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                        ₹{listing.priceInr}
+                      <span
+                        className={`font-mono text-sm font-bold tabular-nums whitespace-nowrap ${
+                          listing.mode === 'Rent' ? 'text-sky-700' : 'text-slate-900'
+                        }`}
+                      >
+                        {formatListingPriceLabel(listing)}
                       </span>
                     </div>
                   </div>
@@ -1038,7 +1065,8 @@ export function OrderHistoryPanel({
                         <div className="text-slate-600">
                           <p className="font-semibold text-slate-800">Available to VEMU Students</p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Listed live for sale. Waiting for a buyer order.
+                            Listed live {listing.mode === 'Rent' ? 'for rent' : 'for sale'}. Waiting
+                            for a student order.
                           </p>
                         </div>
                         <button

@@ -123,7 +123,42 @@ export type MarketplaceCategory =
   | 'Pens & Pencils'
   | 'Calculators & Stationery';
 
-export type ListingMode = 'Buy' | 'Exchange' | 'Donate';
+export type ListingMode = 'Buy' | 'Rent' | 'Exchange' | 'Donate';
+
+export type RentPeriod = 'day' | 'week' | 'semester';
+
+export const RENT_PERIOD_OPTIONS: readonly {
+  value: RentPeriod;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { value: 'day', label: 'Per Day', shortLabel: '/day' },
+  { value: 'week', label: 'Per Week', shortLabel: '/week' },
+  { value: 'semester', label: 'Per Semester', shortLabel: '/sem' },
+];
+
+export const MAX_RENT_DEPOSIT_INR = 500;
+
+export function formatRentPeriodSuffix(period?: RentPeriod): string {
+  const match = RENT_PERIOD_OPTIONS.find((opt) => opt.value === period);
+  return match ? match.shortLabel : '/day';
+}
+
+export function formatListingPriceLabel(
+  item: Pick<MarketplaceItem, 'mode' | 'priceInr' | 'rentPeriod'>,
+): string {
+  if (item.mode === 'Rent') {
+    return `₹${item.priceInr}${formatRentPeriodSuffix(item.rentPeriod)}`;
+  }
+  return `₹${item.priceInr}`;
+}
+
+export function getListingModeBadgeLabel(mode: ListingMode): string {
+  if (mode === 'Rent') return 'For Rent';
+  if (mode === 'Exchange') return 'Exchange';
+  if (mode === 'Donate') return 'Donate';
+  return 'For Sale';
+}
 
 export interface MarketplaceItem {
   id: string;
@@ -132,6 +167,8 @@ export interface MarketplaceItem {
   mode: ListingMode;
   priceInr: number;
   originalPriceInr: number;
+  rentPeriod?: RentPeriod;
+  depositInr?: number;
   department: string;
   condition: string;
   seller: string;
@@ -144,6 +181,7 @@ export interface MarketplaceItem {
   returnNote?: string;
   photoDataUrl?: string;
   isUserListing?: boolean;
+  ownerUid?: string;
 }
 
 export const MARKETPLACE_CATEGORIES: readonly MarketplaceCategory[] = [
@@ -398,7 +436,9 @@ export function filterMarketplaceItems(
       item.department.toLowerCase().includes(q) ||
       item.pickupSpot.toLowerCase().includes(q) ||
       Boolean(item.returnByDate && item.returnByDate.toLowerCase().includes(q)) ||
-      Boolean(item.returnNote && item.returnNote.toLowerCase().includes(q))
+      Boolean(item.returnNote && item.returnNote.toLowerCase().includes(q)) ||
+      (q === 'rent' && item.mode === 'Rent') ||
+      ((q === 'sale' || q === 'buy') && item.mode === 'Buy')
     );
   });
 }
@@ -642,6 +682,7 @@ export interface CampusOrder {
   returnNote?: string;
   returnedAt?: string;
   items: MarketplaceItem[];
+  depositTotalInr?: number;
   totalInr: number;
   createdAt: string;
   pickupPin?: string;
@@ -662,6 +703,18 @@ export function getNextUpcomingReturnOrder(orders: readonly CampusOrder[]): Camp
 
 export function calculateCartTotal(items: readonly MarketplaceItem[]): number {
   return items.reduce((sum, item) => sum + item.priceInr, 0);
+}
+
+export function calculateCartDepositTotal(items: readonly MarketplaceItem[]): number {
+  return items.reduce(
+    (sum, item) =>
+      sum + (item.mode === 'Rent' && item.depositInr && item.depositInr > 0 ? item.depositInr : 0),
+    0,
+  );
+}
+
+export function calculateCartPayableTotal(items: readonly MarketplaceItem[]): number {
+  return calculateCartTotal(items) + calculateCartDepositTotal(items);
 }
 
 export function normalizeIndianPhone(raw: string): string {
@@ -767,6 +820,9 @@ export function validateAndCreateOrder(input: {
       ? String(input.pickupPinSeed).padStart(4, '0')
       : String(1000 + Math.floor(Math.random() * 9000));
 
+  const depositTotalInr = calculateCartDepositTotal(input.items);
+  const totalInr = calculateCartTotal(input.items) + depositTotalInr;
+
   return {
     ok: true,
     order: {
@@ -782,7 +838,8 @@ export function validateAndCreateOrder(input: {
       ...(returnTime ? { returnTime } : {}),
       ...(returnNote ? { returnNote } : {}),
       items: [...input.items],
-      totalInr: calculateCartTotal(input.items),
+      ...(depositTotalInr > 0 ? { depositTotalInr } : {}),
+      totalInr,
       createdAt: new Date().toISOString(),
       pickupPin,
       status: 'Confirmed',
@@ -1182,7 +1239,11 @@ export function buildOrderSmsMessage(order: CampusOrder): string {
   const pinSegment = order.pickupPin ? ` Pickup PIN: ${order.pickupPin}.` : '';
   const returnLabel = formatReturnDateLabel(order.returnByDate, order.returnNote, order.returnTime);
   const returnSegment = returnLabel ? ` Return by: ${returnLabel}.` : '';
-  return `CampusMart VEMU Order #${order.orderId} (${order.paymentMethod}): ₹${order.totalInr} for ${order.items.length} item(s). Pickup: ${order.pickupSpot} (${order.timeSlot}).${returnSegment}${pinSegment} Student: ${order.studentName} (${order.rollNumber}).`;
+  const depositSegment =
+    order.depositTotalInr && order.depositTotalInr > 0
+      ? ` (incl. ₹${order.depositTotalInr} refundable deposit)`
+      : '';
+  return `CampusMart VEMU Order #${order.orderId} (${order.paymentMethod}): ₹${order.totalInr}${depositSegment} for ${order.items.length} item(s). Pickup: ${order.pickupSpot} (${order.timeSlot}).${returnSegment}${pinSegment} Student: ${order.studentName} (${order.rollNumber}).`;
 }
 
 export function buildEventPassSmsMessage(pass: EventStudentPass): string {
@@ -1199,6 +1260,13 @@ export function buildIdCardSmsMessage(profile: StudentRegistration, verifyUrl?: 
 export function buildSellerListingSmsMessage(item: MarketplaceItem): string {
   const returnLabel = formatReturnDateLabel(item.returnByDate, item.returnNote, item.returnTime);
   const returnSegment = returnLabel ? ` Return by: ${returnLabel}.` : '';
+  if (item.mode === 'Rent') {
+    const depositSegment =
+      item.depositInr && item.depositInr > 0
+        ? ` (+ ₹${item.depositInr} refundable deposit)`
+        : '';
+    return `Hi ${item.seller}, I saw "${item.title}" (${formatListingPriceLabel(item)}${depositSegment}) for rent on CampusMart VEMU for pickup at ${item.pickupSpot}.${returnSegment} Is it still available?`;
+  }
   return `Hi ${item.seller}, I saw "${item.title}" (₹${item.priceInr}) for sale on CampusMart VEMU for pickup at ${item.pickupSpot}.${returnSegment} Is it still available?`;
 }
 
@@ -1215,6 +1283,8 @@ export function validateAndCreateListing(input: {
   category: Exclude<MarketplaceCategory, 'All'>;
   mode?: ListingMode;
   priceInr: number;
+  rentPeriod?: RentPeriod;
+  depositInr?: number;
   department: string;
   condition: string;
   seller: string;
@@ -1238,6 +1308,20 @@ export function validateAndCreateListing(input: {
   const upiCheck = rawUpi.length > 0 ? validateUpiIdentifier(rawUpi) : null;
   const returnTime = input.returnTime?.trim().slice(0, 48) || undefined;
   const returnNote = input.returnNote?.trim().slice(0, 120) || undefined;
+  const mode: 'Buy' | 'Rent' = input.mode === 'Rent' ? 'Rent' : 'Buy';
+  const rentPeriod: RentPeriod | undefined =
+    mode === 'Rent' ? (input.rentPeriod ?? 'day') : undefined;
+  let depositInr: number | undefined;
+  if (mode === 'Rent' && input.depositInr !== undefined && Number(input.depositInr) !== 0) {
+    const parsedDeposit = Math.round(Number(input.depositInr));
+    if (!Number.isFinite(parsedDeposit) || parsedDeposit < 0 || parsedDeposit > MAX_RENT_DEPOSIT_INR) {
+      return {
+        ok: false,
+        error: `Refundable deposit must stay between ₹0 and ₹${MAX_RENT_DEPOSIT_INR}.`,
+      };
+    }
+    depositInr = parsedDeposit > 0 ? parsedDeposit : undefined;
+  }
   const rawPhoto = input.photoDataUrl?.trim() || '';
   if (rawPhoto && !isSafeUploadedImageDataUrl(rawPhoto)) {
     return {
@@ -1258,13 +1342,16 @@ export function validateAndCreateListing(input: {
   ) {
     return {
       ok: false,
-      error: `CampusMart item prices must stay between ₹${MIN_LISTING_PRICE_INR} and ₹${MAX_LISTING_PRICE_INR}.`,
+      error: `CampusMart ${mode === 'Rent' ? 'rent' : 'item'} prices must stay between ₹${MIN_LISTING_PRICE_INR} and ₹${MAX_LISTING_PRICE_INR}.`,
     };
   }
   const returnCheck = validateReturnDate(input.returnByDate, {
     required: Boolean(input.requireReturnDate),
     minDate: input.minReturnDate,
-    requiredMessage: 'Select when the buyer should return the item.',
+    requiredMessage:
+      mode === 'Rent'
+        ? 'Select when the renter should return the item.'
+        : 'Select when the buyer should return the item.',
   });
   if (!returnCheck.ok) {
     return returnCheck;
@@ -1273,13 +1360,22 @@ export function validateAndCreateListing(input: {
     return { ok: false, error: 'Select or enter the condition of your item.' };
   }
   if (seller.length < 2) {
-    return { ok: false, error: 'Enter your student name as the seller.' };
+    return {
+      ok: false,
+      error:
+        mode === 'Rent'
+          ? 'Enter your student name as the owner.'
+          : 'Enter your student name as the seller.',
+    };
   }
   if (department.length < 2) {
     return { ok: false, error: 'Enter your department and year (e.g. CSE · 3rd Year).' };
   }
   if (!/^[6-9]\d{9}$/.test(sellerPhone)) {
-    return { ok: false, error: 'Enter a valid 10-digit seller phone number.' };
+    return {
+      ok: false,
+      error: `Enter a valid 10-digit ${mode === 'Rent' ? 'owner' : 'seller'} phone number.`,
+    };
   }
   if (upiCheck && !upiCheck.ok) {
     return {
@@ -1296,9 +1392,11 @@ export function validateAndCreateListing(input: {
       id: `user-item-${idSuffix}`,
       title,
       category: input.category,
-      mode: 'Buy',
+      mode,
       priceInr,
       originalPriceInr: priceInr * 6,
+      ...(rentPeriod ? { rentPeriod } : {}),
+      ...(depositInr ? { depositInr } : {}),
       department,
       condition,
       seller,
@@ -1335,6 +1433,7 @@ export interface CollegeEvent {
   organizerPhone?: string;
   organizerUpiNumber?: string;
   isCustomEvent?: boolean;
+  ownerUid?: string;
 }
 
 export const EVENT_CATEGORIES: readonly EventCategory[] = [
@@ -1786,6 +1885,7 @@ export interface ItemRequestPost {
   department: string;
   createdAt: string;
   status: 'Open' | 'Fulfilled';
+  ownerUid?: string;
 }
 
 export function validateAndCreateItemRequest(input: {
@@ -1874,6 +1974,7 @@ export interface LostFoundPost {
   reporterPhone: string;
   createdAt: string;
   resolved: boolean;
+  ownerUid?: string;
 }
 
 export function validateAndCreateLostFoundPost(input: {
@@ -1936,6 +2037,7 @@ export interface StudyNotePost {
   resourceUrl?: string;
   authorName: string;
   createdAt: string;
+  ownerUid?: string;
 }
 
 export function validateAndCreateStudyNote(input: {
@@ -2853,6 +2955,7 @@ export interface MeetingNotification {
   agenda: string;
   contactPhone?: string;
   createdAt: string;
+  ownerUid?: string;
 }
 
 export function validateAndCreateMeetingNotification(input: {
@@ -3476,6 +3579,7 @@ export function buildGoogleMapsDirectionsUrl(options: {
   params.set('travelmode', options.travelMode === 'WALKING' ? 'walking' : 'driving');
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
+
 
 
 

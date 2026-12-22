@@ -85,6 +85,526 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidStudentOrder(data, orderId, userId) {
+      return data.keys().hasAll([
+          'orderId',
+          'ownerUid',
+          'studentName',
+          'rollNumber',
+          'phoneNumber',
+          'paymentMethod',
+          'pickupSpot',
+          'timeSlot',
+          'items',
+          'totalInr',
+          'status',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId',
+          'ownerUid',
+          'studentName',
+          'rollNumber',
+          'phoneNumber',
+          'payerUpiNumber',
+          'paymentMethod',
+          'pickupSpot',
+          'timeSlot',
+          'returnByDate',
+          'returnTime',
+          'returnNote',
+          'returnedAt',
+          'items',
+          'depositTotalInr',
+          'totalInr',
+          'pickupPin',
+          'status',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.orderId is string && data.orderId == orderId && isValidId(data.orderId) &&
+        data.ownerUid is string && data.ownerUid == userId && isValidId(data.ownerUid) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 20 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 15 &&
+        (!('payerUpiNumber' in data) || (data.payerUpiNumber is string && data.payerUpiNumber.size() <= 80)) &&
+        data.paymentMethod in ['UPI QR Code', 'Cash on Pickup'] &&
+        data.pickupSpot is string && data.pickupSpot.size() >= 1 && data.pickupSpot.size() <= 100 &&
+        data.timeSlot is string && data.timeSlot.size() >= 1 && data.timeSlot.size() <= 80 &&
+        (!('returnByDate' in data) || (data.returnByDate is string && data.returnByDate.size() <= 10)) &&
+        (!('returnTime' in data) || (data.returnTime is string && data.returnTime.size() <= 60)) &&
+        (!('returnNote' in data) || (data.returnNote is string && data.returnNote.size() <= 160)) &&
+        (!('returnedAt' in data) || (data.returnedAt is string && data.returnedAt.size() <= 40)) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 20 && data.items[0] is map &&
+        (!('depositTotalInr' in data) || (data.depositTotalInr is number && data.depositTotalInr >= 0 && data.depositTotalInr <= 10000)) &&
+        data.totalInr is number && data.totalInr >= 0 && data.totalInr <= 50000 &&
+        (!('pickupPin' in data) || (data.pickupPin is string && data.pickupPin.size() <= 16)) &&
+        data.status in ['Confirmed', 'Seller Notified', 'Ready for Pickup', 'Picked Up', 'Returned'] &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentEventPass(data, passId, userId) {
+      return data.keys().hasAll([
+          'passId',
+          'ownerUid',
+          'eventId',
+          'eventTitle',
+          'venue',
+          'schedule',
+          'passPriceInr',
+          'studentName',
+          'rollNumber',
+          'department',
+          'yearOfStudy',
+          'phoneNumber',
+          'upiNumber',
+          'paymentMethod',
+          'issuedAt',
+          'qrPayload',
+          'checkedIn',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'passId',
+          'ownerUid',
+          'eventId',
+          'eventTitle',
+          'venue',
+          'schedule',
+          'passPriceInr',
+          'studentName',
+          'rollNumber',
+          'department',
+          'yearOfStudy',
+          'phoneNumber',
+          'upiNumber',
+          'paymentMethod',
+          'issuedAt',
+          'qrPayload',
+          'checkedIn',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.passId is string && data.passId == passId && isValidId(data.passId) &&
+        data.ownerUid is string && data.ownerUid == userId && isValidId(data.ownerUid) &&
+        data.eventId is string && data.eventId.size() >= 1 && data.eventId.size() <= 128 &&
+        data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 120 &&
+        data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 100 &&
+        data.schedule is string && data.schedule.size() >= 1 && data.schedule.size() <= 100 &&
+        data.passPriceInr is number && data.passPriceInr >= 0 && data.passPriceInr <= 10000 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 20 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 60 &&
+        data.yearOfStudy is string && data.yearOfStudy.size() >= 1 && data.yearOfStudy.size() <= 30 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 15 &&
+        data.upiNumber is string && data.upiNumber.size() <= 80 &&
+        data.paymentMethod in ['UPI QR Code', 'Pay at Event Desk'] &&
+        data.issuedAt is string && data.issuedAt.size() >= 1 && data.issuedAt.size() <= 40 &&
+        data.qrPayload is string && data.qrPayload.size() >= 1 && data.qrPayload.size() <= 1000 &&
+        data.checkedIn is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'savedIds',
+          'cartIds',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'savedIds',
+          'cartIds',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == userId && isValidId(data.ownerUid) &&
+        data.savedIds is list && data.savedIds.size() <= 100 && (data.savedIds.size() == 0 || data.savedIds[0] is string) &&
+        data.cartIds is list && data.cartIds.size() <= 50 && (data.cartIds.size() == 0 || data.cartIds[0] is string) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidListing(data, listingId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'category',
+          'mode',
+          'priceInr',
+          'originalPriceInr',
+          'department',
+          'condition',
+          'seller',
+          'pickupSpot',
+          'isActive',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'category',
+          'mode',
+          'priceInr',
+          'originalPriceInr',
+          'rentPeriod',
+          'depositInr',
+          'department',
+          'condition',
+          'seller',
+          'pickupSpot',
+          'returnByDate',
+          'returnTime',
+          'returnNote',
+          'isActive',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == listingId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category in [
+          'Engineering Books',
+          'Laptops & Electronics',
+          'Lab Aprons',
+          'Drafters & Drawing Tools',
+          'Pens & Pencils',
+          'Calculators & Stationery'
+        ] &&
+        data.mode in ['Buy', 'Rent'] &&
+        data.priceInr is number && data.priceInr >= 20 && data.priceInr <= 100 &&
+        data.originalPriceInr is number && data.originalPriceInr >= 0 && data.originalPriceInr <= 100000 &&
+        (!('rentPeriod' in data) || data.rentPeriod in ['day', 'week', 'semester']) &&
+        (!('depositInr' in data) || (data.depositInr is number && data.depositInr >= 0 && data.depositInr <= 500)) &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.condition is string && data.condition.size() >= 1 && data.condition.size() <= 40 &&
+        data.seller is string && data.seller.size() >= 1 && data.seller.size() <= 80 &&
+        data.pickupSpot is string && data.pickupSpot.size() >= 2 && data.pickupSpot.size() <= 100 &&
+        (!('returnByDate' in data) || (data.returnByDate is string && data.returnByDate.size() == 10 && data.returnByDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        (!('returnTime' in data) || (data.returnTime is string && data.returnTime.size() <= 60)) &&
+        (!('returnNote' in data) || (data.returnNote is string && data.returnNote.size() <= 160)) &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidListingPrivateContact(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'sellerPhone',
+          'sellerUpiNumber',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'sellerPhone',
+          'sellerUpiNumber',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.sellerPhone is string && data.sellerPhone.size() <= 15 &&
+        data.sellerUpiNumber is string && data.sellerUpiNumber.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'category',
+          'venue',
+          'schedule',
+          'organizer',
+          'passPriceInr',
+          'spotsAvailable',
+          'isActive',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'category',
+          'venue',
+          'schedule',
+          'organizer',
+          'passPriceInr',
+          'spotsAvailable',
+          'isActive',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == eventId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category in [
+          'Technical',
+          'Workshop',
+          'Cultural',
+          'Symposium',
+          'Sports',
+          'Campus Club'
+        ] &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 100 &&
+        data.schedule is string && data.schedule.size() >= 2 && data.schedule.size() <= 100 &&
+        data.organizer is string && data.organizer.size() >= 2 && data.organizer.size() <= 100 &&
+        data.passPriceInr is number && data.passPriceInr >= 0 && data.passPriceInr <= 10000 &&
+        data.spotsAvailable is number && data.spotsAvailable >= 1 && data.spotsAvailable <= 5000 &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEventPrivateContact(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'organizerPhone',
+          'organizerUpiNumber',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'organizerPhone',
+          'organizerUpiNumber',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.organizerPhone is string && data.organizerPhone.size() <= 15 &&
+        data.organizerUpiNumber is string && data.organizerUpiNumber.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidItemRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'category',
+          'maxBudgetInr',
+          'pickupSpot',
+          'requesterName',
+          'department',
+          'status',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'category',
+          'maxBudgetInr',
+          'pickupSpot',
+          'returnByDate',
+          'requesterName',
+          'department',
+          'status',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == requestId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category in [
+          'Engineering Books',
+          'Laptops & Electronics',
+          'Lab Aprons',
+          'Drafters & Drawing Tools',
+          'Pens & Pencils',
+          'Calculators & Stationery'
+        ] &&
+        data.maxBudgetInr is number && data.maxBudgetInr >= 20 && data.maxBudgetInr <= 100 &&
+        data.pickupSpot is string && data.pickupSpot.size() >= 2 && data.pickupSpot.size() <= 100 &&
+        (!('returnByDate' in data) || (data.returnByDate is string && data.returnByDate.size() == 10 && data.returnByDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.status in ['Open', 'Fulfilled'] &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLostFound(data, postId) {
+      return data.keys().hasAll([
+          'id',
+          'kind',
+          'itemName',
+          'locationSpot',
+          'description',
+          'reporterName',
+          'resolved',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'kind',
+          'itemName',
+          'locationSpot',
+          'description',
+          'reporterName',
+          'resolved',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == postId && isValidId(data.id) &&
+        data.kind in ['Lost', 'Found'] &&
+        data.itemName is string && data.itemName.size() >= 2 && data.itemName.size() <= 120 &&
+        data.locationSpot is string && data.locationSpot.size() >= 2 && data.locationSpot.size() <= 100 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80 &&
+        data.resolved is bool &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPhonePrivateContact(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'phone',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'phone',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.phone is string && data.phone.size() <= 15 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyNote(data, noteId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'department',
+          'yearOfStudy',
+          'subjectCode',
+          'summary',
+          'authorName',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'department',
+          'yearOfStudy',
+          'subjectCode',
+          'summary',
+          'resourceUrl',
+          'authorName',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == noteId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.yearOfStudy is string && data.yearOfStudy.size() >= 1 && data.yearOfStudy.size() <= 40 &&
+        data.subjectCode is string && data.subjectCode.size() >= 1 && data.subjectCode.size() <= 30 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
+        (!('resourceUrl' in data) || (data.resourceUrl is string && data.resourceUrl.size() <= 500)) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampusMeeting(data, meetingId) {
+      return data.keys().hasAll([
+          'id',
+          'authority',
+          'issuerName',
+          'department',
+          'targetYears',
+          'title',
+          'schedule',
+          'venue',
+          'urgency',
+          'agenda',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'authority',
+          'issuerName',
+          'department',
+          'targetYears',
+          'title',
+          'schedule',
+          'venue',
+          'urgency',
+          'agenda',
+          'isActive',
+          'ownerUid',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == meetingId && isValidId(data.id) &&
+        data.authority is string && data.authority.size() >= 1 && data.authority.size() <= 60 &&
+        data.issuerName is string && data.issuerName.size() >= 1 && data.issuerName.size() <= 80 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.targetYears is string && data.targetYears.size() >= 1 && data.targetYears.size() <= 60 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.schedule is string && data.schedule.size() >= 2 && data.schedule.size() <= 100 &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 100 &&
+        data.urgency is string && data.urgency.size() >= 1 && data.urgency.size() <= 40 &&
+        data.agenda is string && data.agenda.size() >= 1 && data.agenda.size() <= 400 &&
+        data.isActive is bool &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isOwner(adminId);
       allow list, create, update, delete: if false;
@@ -123,6 +643,363 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) &&
+          isValidId(orderId) &&
+          isOwner(userId) &&
+          isValidStudentOrder(incoming(), orderId, userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(orderId) &&
+          isValidStudentOrder(incoming(), orderId, userId) &&
+          incoming().orderId == existing().orderId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'returnByDate',
+                'returnTime',
+                'returnNote',
+                'returnedAt',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /eventPasses/{passId} {
+        allow get: if isValidId(userId) && isValidId(passId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) &&
+          isValidId(passId) &&
+          isOwner(userId) &&
+          isValidStudentEventPass(incoming(), passId, userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(passId) &&
+          isValidStudentEventPass(incoming(), passId, userId) &&
+          incoming().passId == existing().passId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'checkedIn',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(passId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /preferences/{prefId} {
+        allow get: if isValidId(userId) && isValidId(prefId) && prefId == 'saved' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          isValidId(prefId) &&
+          prefId == 'saved' &&
+          isOwner(userId) &&
+          isValidStudentPreferences(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(prefId) &&
+          prefId == 'saved' &&
+          isValidStudentPreferences(incoming(), userId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'savedIds',
+                'cartIds',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(prefId) && (isOwner(userId) || isAdmin());
+      }
     }
+
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (existing().isActive == true || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(listingId) &&
+        isValidListing(incoming(), listingId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(listingId) &&
+        isValidListing(incoming(), listingId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isActive',
+              'returnByDate',
+              'returnTime',
+              'returnNote',
+              'priceInr',
+              'depositInr',
+              'condition',
+              'pickupSpot',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(listingId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(listingId) && isValidId(docId) && isVerifiedUser() && (isOwner(existing().ownerUid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(listingId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidListingPrivateContact(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(listingId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidListingPrivateContact(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['sellerPhone', 'sellerUpiNumber', 'updatedAt']))
+          );
+        allow delete: if isValidId(listingId) && isValidId(docId) && (isOwner(existing().ownerUid) || isAdmin());
+      }
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (existing().isActive == true || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(eventId) &&
+        isValidEvent(incoming(), eventId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(eventId) &&
+        isValidEvent(incoming(), eventId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isActive',
+              'venue',
+              'schedule',
+              'passPriceInr',
+              'spotsAvailable',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(eventId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(eventId) && isValidId(docId) && isVerifiedUser() && (isOwner(existing().ownerUid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(eventId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidEventPrivateContact(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/events/$(eventId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(eventId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidEventPrivateContact(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['organizerPhone', 'organizerUpiNumber', 'updatedAt']))
+          );
+        allow delete: if isValidId(eventId) && isValidId(docId) && (isOwner(existing().ownerUid) || isAdmin());
+      }
+    }
+
+    match /itemRequests/{requestId} {
+      allow get: if isValidId(requestId) && (existing().isActive == true || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidItemRequest(incoming(), requestId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidItemRequest(incoming(), requestId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isActive', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(requestId) && isValidId(docId) && isVerifiedUser() && (isOwner(existing().ownerUid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(requestId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidPhonePrivateContact(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/itemRequests/$(requestId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(requestId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidPhonePrivateContact(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt']))
+          );
+        allow delete: if isValidId(requestId) && isValidId(docId) && (isOwner(existing().ownerUid) || isAdmin());
+      }
+    }
+
+    match /lostFound/{postId} {
+      allow get: if isValidId(postId) && (existing().isActive == true || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidLostFound(incoming(), postId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidLostFound(incoming(), postId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'isActive', 'updatedAt']))
+        );
+      allow delete: if isValidId(postId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(postId) && isValidId(docId) && isVerifiedUser() && (isOwner(existing().ownerUid) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(postId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidPhonePrivateContact(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/lostFound/$(postId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(postId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidPhonePrivateContact(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt']))
+          );
+        allow delete: if isValidId(postId) && isValidId(docId) && (isOwner(existing().ownerUid) || isAdmin());
+      }
+    }
+
+    match /studyNotes/{noteId} {
+      allow get: if isValidId(noteId) && (existing().isActive == true || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(noteId) &&
+        isValidStudyNote(incoming(), noteId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(noteId) &&
+        isValidStudyNote(incoming(), noteId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(existing().ownerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'resourceUrl', 'isActive', 'updatedAt']))
+        );
+      allow delete: if isValidId(noteId) && (isOwner(existing().ownerUid) || isAdmin());
+    }
+
+    match /meetings/{meetingId} {
+      allow get: if isValidId(meetingId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(meetingId) &&
+        isValidCampusMeeting(incoming(), meetingId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(meetingId) &&
+        isValidCampusMeeting(incoming(), meetingId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(meetingId) && isAdmin();
+    }
+
   }
 }

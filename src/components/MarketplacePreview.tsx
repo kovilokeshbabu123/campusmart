@@ -38,11 +38,15 @@ import {
   buildSmsUri,
   buildTelUri,
   buildWhatsAppUri,
+  calculateCartDepositTotal,
+  calculateCartPayableTotal,
   calculateCartTotal,
   filterMarketplaceItems,
+  formatListingPriceLabel,
   formatReturnDateLabel,
   getEarliestReturnDate,
   getIsoDateDaysFromNow,
+  getListingModeBadgeLabel,
   getNextUpcomingReturnOrder,
   getReturnDateCountdown,
   sortMarketplaceItems,
@@ -54,6 +58,20 @@ import { PaymentQrCode } from './PaymentQrCode';
 import { SellItemPanel, SellItemPrefill } from './SellItemPanel';
 import { StudentIdCardPanel } from './StudentIdCardPanel';
 import { StudentRegistrationPanel } from './StudentRegistrationPanel';
+import {
+  deleteListingFromFirestore,
+  saveListingToFirestore,
+  subscribeToListingsFromFirestore,
+} from '../firebase';
+import {
+  fetchStudentPreferencesFromFirestore,
+  saveOrderToFirestore,
+  saveStudentPreferencesToFirestore,
+  subscribeToOrdersFromFirestore,
+  updateOrderInFirestore,
+} from '../firebaseSync';
+
+const ADMIN_EMAIL = 'kovilokeshbabu123@gmail.com';
 
 const CART_STORAGE_KEY = 'campusmart_vemu_cart_v1';
 const ORDERS_STORAGE_KEY = 'campusmart_vemu_orders_v1';
@@ -84,6 +102,8 @@ interface MarketplacePreviewProps {
   studentProfile?: StudentRegistration | null;
   onStudentProfileChange?: (profile: StudentRegistration | null) => void;
   onNotify?: (payload: CampusNotifyPayload) => void;
+  firebaseUser?: { uid: string; emailVerified: boolean; email: string | null } | null;
+  onRequestGoogleSignIn?: () => void;
 }
 
 export function MarketplacePreview({
@@ -93,11 +113,15 @@ export function MarketplacePreview({
   studentProfile: controlledProfile,
   onStudentProfileChange,
   onNotify,
+  firebaseUser = null,
+  onRequestGoogleSignIn,
 }: MarketplacePreviewProps) {
   const [category, setCategory] = useState<MarketplaceCategory>('All');
+  const [listingModeFilter, setListingModeFilter] = useState<'All' | 'Buy' | 'Rent'>('All');
   const [pickupSpotFilter, setPickupSpotFilter] = useState<string>('All');
   const [priceRange, setPriceRange] = useState<PriceRangeFilter>('all');
   const [sortBy, setSortBy] = useState<MarketplaceSortOption>('newest');
+  const [localSellPrefill, setLocalSellPrefill] = useState<SellItemPrefill | null>(null);
   const [savedOnly, setSavedOnly] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -113,6 +137,9 @@ export function MarketplacePreview({
     }
     return [];
   });
+  const [cloudListings, setCloudListings] = useState<MarketplaceItem[]>([]);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncingLocal, setSyncingLocal] = useState(false);
 
   const [cartIds, setCartIds] = useState<string[]>(() => {
     try {
@@ -219,9 +246,15 @@ export function MarketplacePreview({
 
   useEffect(() => {
     if (sellPrefill && typeof sellPrefill.nonce === 'number' && sellPrefill.nonce > 0) {
+      setLocalSellPrefill(sellPrefill);
       setActivePanel('sell');
     }
   }, [sellPrefill]);
+
+  const openListingPanel = (mode: 'Buy' | 'Rent') => {
+    setLocalSellPrefill({ mode, nonce: Date.now() });
+    setActivePanel('sell');
+  };
 
   useEffect(() => {
     try {
@@ -230,6 +263,58 @@ export function MarketplacePreview({
       // ignore storage errors
     }
   }, [customListings]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToListingsFromFirestore(
+      (items) => {
+        setCloudListings(items);
+      },
+      () => {
+        // Keep local listings visible if Firestore is temporarily unreachable
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  const verifiedUid = firebaseUser && firebaseUser.emailVerified ? firebaseUser.uid : null;
+
+  useEffect(() => {
+    if (!verifiedUid) return;
+    const unsubscribe = subscribeToOrdersFromFirestore(
+      verifiedUid,
+      (cloudOrders) => {
+        setOrders((prev) => {
+          const map = new Map<string, CampusOrder>();
+          for (const o of cloudOrders) map.set(o.orderId, o);
+          for (const o of prev) {
+            if (!map.has(o.orderId)) map.set(o.orderId, o);
+          }
+          return Array.from(map.values());
+        });
+      },
+      () => {
+        // keep local orders visible if offline
+      },
+    );
+    return unsubscribe;
+  }, [verifiedUid]);
+
+  useEffect(() => {
+    if (!verifiedUid) return;
+    let active = true;
+    void fetchStudentPreferencesFromFirestore(verifiedUid)
+      .then((prefs) => {
+        if (!active || !prefs) return;
+        setSavedIds((prev) => Array.from(new Set([...prefs.savedIds, ...prev])).slice(0, 100));
+        setCartIds((prev) => Array.from(new Set([...prefs.cartIds, ...prev])).slice(0, 50));
+      })
+      .catch(() => {
+        // keep local preferences
+      });
+    return () => {
+      active = false;
+    };
+  }, [verifiedUid]);
 
   useEffect(() => {
     try {
@@ -277,9 +362,51 @@ export function MarketplacePreview({
 
   const todayIso = getIsoDateDaysFromNow(0);
 
-  const allItems = useMemo(
-    () => customListings.filter((item) => item.mode === 'Buy'),
-    [customListings],
+  const isGoogleVerified = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isAdminUser = Boolean(
+    isGoogleVerified && firebaseUser?.email === ADMIN_EMAIL,
+  );
+  const canDeleteListing = (item: MarketplaceItem) =>
+    !item.ownerUid || isAdminUser || item.ownerUid === firebaseUser?.uid;
+
+  const allItems = useMemo(() => {
+    const map = new Map<string, MarketplaceItem>();
+    for (const item of cloudListings) {
+      if (item.mode === 'Buy' || item.mode === 'Rent') {
+        map.set(item.id, item);
+      }
+    }
+    for (const item of customListings) {
+      if (item.mode === 'Buy' || item.mode === 'Rent') {
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values());
+  }, [cloudListings, customListings]);
+
+  const localOnlyListings = useMemo(() => {
+    const cloudIds = new Set(cloudListings.map((i) => i.id));
+    return customListings.filter(
+      (item) =>
+        (item.mode === 'Buy' || item.mode === 'Rent') &&
+        !item.ownerUid &&
+        !cloudIds.has(item.id),
+    );
+  }, [cloudListings, customListings]);
+
+  const removableItems = useMemo(
+    () => allItems.filter(canDeleteListing),
+    [allItems, isAdminUser, firebaseUser?.uid],
+  );
+
+  const saleCount = useMemo(
+    () => allItems.filter((item) => item.mode === 'Buy').length,
+    [allItems],
+  );
+
+  const rentCount = useMemo(
+    () => allItems.filter((item) => item.mode === 'Rent').length,
+    [allItems],
   );
 
   const filtered = useMemo(
@@ -288,7 +415,7 @@ export function MarketplacePreview({
         filterMarketplaceItems(
           allItems,
           category,
-          'Buy',
+          listingModeFilter,
           query,
           pickupSpotFilter,
           savedOnly ? savedIds : undefined,
@@ -296,7 +423,17 @@ export function MarketplacePreview({
         ),
         sortBy,
       ),
-    [allItems, category, query, pickupSpotFilter, savedOnly, savedIds, priceRange, sortBy],
+    [
+      allItems,
+      category,
+      listingModeFilter,
+      query,
+      pickupSpotFilter,
+      savedOnly,
+      savedIds,
+      priceRange,
+      sortBy,
+    ],
   );
 
   const cartItems = useMemo(
@@ -305,6 +442,8 @@ export function MarketplacePreview({
   );
 
   const cartTotal = useMemo(() => calculateCartTotal(cartItems), [cartItems]);
+  const cartDepositTotal = useMemo(() => calculateCartDepositTotal(cartItems), [cartItems]);
+  const cartPayableTotal = useMemo(() => calculateCartPayableTotal(cartItems), [cartItems]);
 
   const primarySellerUpi = useMemo(
     () => cartItems.find((item) => item.sellerUpiNumber)?.sellerUpiNumber || CAMPUSMART_UPI_ID,
@@ -386,7 +525,13 @@ export function MarketplacePreview({
 
   const toggleCart = (id: string) => {
     const adding = !cartIds.includes(id);
-    setCartIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    const nextCartIds = cartIds.includes(id)
+      ? cartIds.filter((item) => item !== id)
+      : [...cartIds, id];
+    setCartIds(nextCartIds);
+    if (verifiedUid) {
+      void saveStudentPreferencesToFirestore(verifiedUid, savedIds, nextCartIds).catch(() => {});
+    }
     if (adding) {
       const target = allItems.find((item) => item.id === id);
       if (target) {
@@ -394,16 +539,22 @@ export function MarketplacePreview({
           category: 'Marketplace',
           severity: 'info',
           title: `Added to Cart · ${target.title}`,
-          message: `₹${target.priceInr} · Pickup at ${target.pickupSpot}. Open Cart to set return date and confirm.`,
+          message: `${formatListingPriceLabel(target)}${target.mode === 'Rent' && target.depositInr ? ` + ₹${target.depositInr} deposit` : ''} · Pickup at ${target.pickupSpot}. Open Cart to set return date and confirm.`,
           sectionHref: '#sell',
-          meta: 'For Sale',
+          meta: getListingModeBadgeLabel(target.mode),
         });
       }
     }
   };
 
   const toggleSaved = (id: string) => {
-    setSavedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    const nextSavedIds = savedIds.includes(id)
+      ? savedIds.filter((item) => item !== id)
+      : [...savedIds, id];
+    setSavedIds(nextSavedIds);
+    if (verifiedUid) {
+      void saveStudentPreferencesToFirestore(verifiedUid, nextSavedIds, cartIds).catch(() => {});
+    }
   };
 
   const handleToggleOrderPickedUp = (orderId: string) => {
@@ -420,6 +571,12 @@ export function MarketplacePreview({
           : order,
       ),
     );
+    if (verifiedUid) {
+      void updateOrderInFirestore(verifiedUid, orderId, {
+        status: nextStatus,
+        returnedAt: '',
+      }).catch(() => {});
+    }
     if (current) {
       onNotify?.({
         category: 'Marketplace',
@@ -450,6 +607,12 @@ export function MarketplacePreview({
           : order,
       ),
     );
+    if (verifiedUid) {
+      void updateOrderInFirestore(verifiedUid, orderId, {
+        status: nextStatus,
+        returnedAt: returnedAt ?? '',
+      }).catch(() => {});
+    }
     if (current) {
       onNotify?.({
         category: 'Marketplace',
@@ -497,6 +660,13 @@ export function MarketplacePreview({
           : order,
       ),
     );
+    if (verifiedUid) {
+      void updateOrderInFirestore(verifiedUid, orderId, {
+        returnByDate: check.date,
+        returnTime: cleanTime ?? '',
+        returnNote: cleanNote ?? '',
+      }).catch(() => {});
+    }
     const updatedLabel = formatReturnDateLabel(check.date, cleanNote, cleanTime);
     onNotify?.({
       category: 'Marketplace',
@@ -577,42 +747,103 @@ export function MarketplacePreview({
     link.click();
   };
 
+  const handleSyncLocalListingsToCloud = async () => {
+    if (!isGoogleVerified || !firebaseUser || localOnlyListings.length === 0) return;
+    setSyncingLocal(true);
+    setSyncNotice(null);
+    let syncedCount = 0;
+    try {
+      const updatedIds = new Set<string>();
+      for (const item of localOnlyListings) {
+        await saveListingToFirestore(firebaseUser.uid, item);
+        updatedIds.add(item.id);
+        syncedCount += 1;
+      }
+      setCustomListings((prev) =>
+        prev.map((item) =>
+          updatedIds.has(item.id) ? { ...item, ownerUid: firebaseUser.uid } : item,
+        ),
+      );
+      setSyncNotice(
+        `Synced ${syncedCount} item${syncedCount === 1 ? '' : 's'} to all devices.`,
+      );
+    } catch {
+      setSyncNotice('Could not sync local items right now. Please try again.');
+    } finally {
+      setSyncingLocal(false);
+    }
+  };
+
   const handlePublishListing = (item: MarketplaceItem) => {
-    setCustomListings((prev) => [item, ...prev]);
+    const taggedItem: MarketplaceItem =
+      isGoogleVerified && firebaseUser ? { ...item, ownerUid: firebaseUser.uid } : item;
+    setCustomListings((prev) => [taggedItem, ...prev]);
     setCategory('All');
+    setListingModeFilter('All');
     setPickupSpotFilter('All');
     setPriceRange('all');
     setSortBy('newest');
     setSavedOnly(false);
     setQuery('');
     setActivePanel('none');
+    setSyncNotice(null);
     const returnLabel = formatReturnDateLabel(item.returnByDate, item.returnNote, item.returnTime);
+    const priceLabel = formatListingPriceLabel(item);
+    const modePhrase = item.mode === 'Rent' ? 'for rent' : 'for sale';
+    const depositPhrase =
+      item.mode === 'Rent' && item.depositInr ? ` (+ ₹${item.depositInr} refundable deposit)` : '';
+    const syncSuffix = isGoogleVerified
+      ? ' · Synced to all devices.'
+      : ' · Saved on this device only — sign in with Google to show on other devices.';
     setPublishedBanner(
-      `Listed "${item.title}" for ₹${item.priceInr} at ${item.pickupSpot}${returnLabel ? ` · Return by ${returnLabel}` : ''}.`,
+      `Listed "${item.title}" ${modePhrase} at ${priceLabel}${depositPhrase} · Pickup: ${item.pickupSpot}${returnLabel ? ` · Return by ${returnLabel}` : ''}${syncSuffix}`,
     );
+    if (isGoogleVerified && firebaseUser) {
+      void saveListingToFirestore(firebaseUser.uid, taggedItem).catch(() => {
+        setSyncNotice('Saved on this device, but cloud sync failed. Check your connection and retry.');
+      });
+    }
     onNotify?.({
       category: 'Marketplace',
       severity: 'success',
-      title: `Item Listed · ${item.title}`,
-      message: `₹${item.priceInr} · Pickup: ${item.pickupSpot}${returnLabel ? ` · Return by: ${returnLabel}` : ''}`,
+      title: `${item.mode === 'Rent' ? 'Rental Listed' : 'Item Listed'} · ${item.title}`,
+      message: `${priceLabel}${depositPhrase} · Pickup: ${item.pickupSpot}${returnLabel ? ` · Return by: ${returnLabel}` : ''}`,
       sectionHref: '#sell',
-      meta: item.category,
+      meta: getListingModeBadgeLabel(item.mode),
       sourceId: `listing:${item.id}`,
     });
   };
 
   const handleRemoveListing = (id: string) => {
+    const target = allItems.find((item) => item.id === id);
+    if (target && !canDeleteListing(target)) return;
     setCustomListings((prev) => prev.filter((item) => item.id !== id));
+    setCloudListings((prev) => prev.filter((item) => item.id !== id));
     setCartIds((prev) => prev.filter((cartId) => cartId !== id));
     setSavedIds((prev) => prev.filter((savedId) => savedId !== id));
+    if (target?.ownerUid && isGoogleVerified) {
+      void deleteListingFromFirestore(id).catch(() => {
+        // ignore delete error if already removed
+      });
+    }
   };
 
   const handleRemoveAllListings = () => {
-    setCustomListings([]);
-    setCartIds([]);
-    setSavedIds([]);
+    const toDeleteCloud = removableItems.filter((item) => Boolean(item.ownerUid));
+    const toRemoveIds = new Set(removableItems.map((item) => item.id));
+    setCustomListings((prev) => prev.filter((item) => !toRemoveIds.has(item.id)));
+    setCloudListings((prev) => prev.filter((item) => !toRemoveIds.has(item.id)));
+    setCartIds((prev) => prev.filter((id) => !toRemoveIds.has(id)));
+    setSavedIds((prev) => prev.filter((id) => !toRemoveIds.has(id)));
     setSavedOnly(false);
     setPublishedBanner(null);
+    if (isGoogleVerified) {
+      for (const item of toDeleteCloud) {
+        void deleteListingFromFirestore(item.id).catch(() => {
+          // ignore
+        });
+      }
+    }
   };
 
   const handleSaveProfile = (profile: StudentRegistration) => {
@@ -670,6 +901,10 @@ export function MarketplacePreview({
     setOrderError(null);
     setOrders((prev) => [result.order, ...prev]);
     setCartIds([]);
+    if (verifiedUid) {
+      void saveOrderToFirestore(verifiedUid, result.order).catch(() => {});
+      void saveStudentPreferencesToFirestore(verifiedUid, savedIds, []).catch(() => {});
+    }
     setReturnByDate('');
     setReturnTime('');
     setReturnNote('');
@@ -696,10 +931,10 @@ export function MarketplacePreview({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
         <div className="min-w-0">
           <p className="text-xs font-semibold tracking-wide text-emerald-700">
-            01. VEMU Student Sell Board
+            01. VEMU Student Sell &amp; Rent Board
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
-            Buy &amp; Sell Campus Essentials
+            Buy, Sell &amp; Rent Campus Essentials
           </h2>
         </div>
 
@@ -738,17 +973,32 @@ export function MarketplacePreview({
 
           <button
             type="button"
-            onClick={() => setActivePanel(activePanel === 'sell' ? 'none' : 'sell')}
-            aria-expanded={activePanel === 'sell'}
+            onClick={() => openListingPanel('Buy')}
+            aria-expanded={activePanel === 'sell' && localSellPrefill?.mode !== 'Rent'}
             data-testid="sell-toggle-btn"
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              activePanel === 'sell'
+              activePanel === 'sell' && localSellPrefill?.mode !== 'Rent'
                 ? 'bg-emerald-950 text-white border-emerald-950'
                 : 'bg-white text-emerald-800 border-emerald-300 hover:border-emerald-600'
             }`}
           >
             <PlusCircle className="w-4 h-4" />
             <span>Sell an Item</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openListingPanel('Rent')}
+            aria-expanded={activePanel === 'sell' && localSellPrefill?.mode === 'Rent'}
+            data-testid="rent-toggle-btn"
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              activePanel === 'sell' && localSellPrefill?.mode === 'Rent'
+                ? 'bg-sky-900 text-white border-sky-900'
+                : 'bg-sky-50 text-sky-800 border-sky-300 hover:border-sky-500'
+            }`}
+          >
+            <CalendarClock className="w-4 h-4" />
+            <span>Rent Out</span>
           </button>
 
           <button
@@ -788,17 +1038,76 @@ export function MarketplacePreview({
       {publishedBanner && (
         <div
           data-testid="listing-published-banner"
-          className="mb-6 flex items-center justify-between gap-4 rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-medium text-emerald-900"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-medium text-emerald-900"
         >
           <span className="inline-flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
             {publishedBanner}
           </span>
+          <div className="flex items-center gap-2">
+            {!isGoogleVerified && onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                data-testid="listing-sync-signin-btn"
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Sign in with Google
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPublishedBanner(null)}
+              aria-label="Dismiss listing confirmation"
+              className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {localOnlyListings.length > 0 && !publishedBanner && (
+        <div
+          data-testid="listings-local-only-notice"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-medium text-amber-900"
+        >
+          <span>
+            {localOnlyListings.length} item{localOnlyListings.length === 1 ? ' is' : 's are'} saved on this device only and won&apos;t show on other devices until synced.
+          </span>
+          {isGoogleVerified ? (
+            <button
+              type="button"
+              disabled={syncingLocal}
+              onClick={() => void handleSyncLocalListingsToCloud()}
+              data-testid="sync-local-listings-btn"
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {syncingLocal ? 'Syncing...' : `Sync ${localOnlyListings.length} to All Devices`}
+            </button>
+          ) : (
+            onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                data-testid="sync-local-listings-signin-btn"
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Sign in with Google to Sync
+              </button>
+            )
+          )}
+        </div>
+      )}
+
+      {syncNotice && (
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-medium text-sky-900">
+          <span>{syncNotice}</span>
           <button
             type="button"
-            onClick={() => setPublishedBanner(null)}
-            aria-label="Dismiss listing confirmation"
-            className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            onClick={() => setSyncNotice(null)}
+            aria-label="Dismiss sync notice"
+            className="p-1 rounded-md text-sky-700 hover:bg-sky-100 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -897,7 +1206,7 @@ export function MarketplacePreview({
       {activePanel === 'sell' && (
         <SellItemPanel
           profile={studentProfile}
-          prefill={sellPrefill}
+          prefill={localSellPrefill}
           onPublish={handlePublishListing}
           onClose={() => setActivePanel('none')}
         />
@@ -937,8 +1246,8 @@ export function MarketplacePreview({
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 {cartItems.length > 0
-                  ? `Pay ₹${cartTotal} directly via UPI QR Code or Cash on Pickup at your VEMU block.`
-                  : 'Add an item listed for sale to set your return date and confirm campus pickup.'}
+                  ? `Pay ₹${cartPayableTotal}${cartDepositTotal > 0 ? ` (incl. ₹${cartDepositTotal} refundable deposit)` : ''} directly via UPI QR Code or Cash on Pickup at your VEMU block.`
+                  : 'Add an item listed for sale or rent to set your return date and confirm campus pickup.'}
               </p>
             </div>
             <button
@@ -982,8 +1291,15 @@ export function MarketplacePreview({
                             {item.title}
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            For Sale · Seller: {item.seller} ({item.department})
+                            {getListingModeBadgeLabel(item.mode)} ·{' '}
+                            {item.mode === 'Rent' ? 'Owner' : 'Seller'}: {item.seller} (
+                            {item.department})
                           </p>
+                          {item.mode === 'Rent' && item.depositInr && item.depositInr > 0 && (
+                            <p className="text-[11px] text-sky-700 mt-0.5 font-medium">
+                              + ₹{item.depositInr} refundable security deposit
+                            </p>
+                          )}
                           {itemReturnLabel && (
                             <p className="text-xs text-amber-800 mt-1 inline-flex items-center gap-1">
                               <CalendarClock className="w-3 h-3 shrink-0" />
@@ -992,8 +1308,12 @@ export function MarketplacePreview({
                           )}
                         </div>
                         <div className="flex items-center gap-2.5 shrink-0">
-                          <span className="font-display font-bold text-sm text-emerald-700 tabular-nums whitespace-nowrap">
-                            ₹{item.priceInr}
+                          <span
+                            className={`font-display font-bold text-sm tabular-nums whitespace-nowrap ${
+                              item.mode === 'Rent' ? 'text-sky-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatListingPriceLabel(item)}
                           </span>
                           <button
                             type="button"
@@ -1009,16 +1329,33 @@ export function MarketplacePreview({
                   })}
                 </div>
 
-                <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-600">Total Payable</span>
-                  <span className="font-display font-bold text-lg text-emerald-800 tabular-nums">
-                    ₹{cartTotal}
-                  </span>
+                <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                  {cartDepositTotal > 0 && (
+                    <>
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span>Items Subtotal</span>
+                        <span className="font-mono tabular-nums">₹{cartTotal}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-sky-700 font-medium">
+                        <span>Refundable Security Deposit</span>
+                        <span className="font-mono tabular-nums">₹{cartDepositTotal}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-medium text-slate-700">Total Payable</span>
+                    <span
+                      data-testid="checkout-payable-total"
+                      className="font-display font-bold text-lg text-emerald-800 tabular-nums"
+                    >
+                      ₹{cartPayableTotal}
+                    </span>
+                  </div>
                 </div>
 
                 {paymentMethod === 'UPI QR Code' && (
                   <PaymentQrCode
-                    amountInr={cartTotal}
+                    amountInr={cartPayableTotal}
                     orderNote={`CampusMart VEMU - ${cartItems.map((i) => i.title).join(', ').slice(0, 40)}`}
                     upiId={primarySellerUpi}
                   />
@@ -1325,7 +1662,7 @@ export function MarketplacePreview({
                   data-testid="checkout-submit-btn"
                   className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-sm transition-colors cursor-pointer tabular-nums"
                 >
-                  Confirm Order · ₹{cartTotal}
+                  Confirm Order · ₹{cartPayableTotal}
                 </button>
               </form>
             </div>
@@ -1345,7 +1682,7 @@ export function MarketplacePreview({
           onUpdateOrderReturn={handleUpdateOrderReturn}
           onDownloadReceipt={handleDownloadOrderReceipt}
           onRemoveListing={handleRemoveListing}
-          onOpenSellPanel={() => setActivePanel('sell')}
+          onOpenSellPanel={() => openListingPanel('Buy')}
           onClose={() => setActivePanel('none')}
         />
       )}
@@ -1356,14 +1693,14 @@ export function MarketplacePreview({
           <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <label htmlFor="sell-search" className="sr-only">
-              Search items for sale
+              Search items for sale or rent
             </label>
             <input
               id="sell-search"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search books, drafters, calculators, or return note..."
+              placeholder="Search books, drafters, calculators, rent, or return note..."
               className="w-full pl-9 pr-4 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
@@ -1436,7 +1773,38 @@ export function MarketplacePreview({
           </div>
         </div>
 
-        <div className="pt-2.5 border-t border-slate-100">
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter by listing type"
+          >
+            {(
+              [
+                { value: 'All', label: `All (${allItems.length})`, testId: 'mode-filter-all' },
+                { value: 'Buy', label: `For Sale (${saleCount})`, testId: 'mode-filter-buy' },
+                { value: 'Rent', label: `For Rent (${rentCount})`, testId: 'mode-filter-rent' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={opt.testId}
+                aria-pressed={listingModeFilter === opt.value}
+                onClick={() => setListingModeFilter(opt.value)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  listingModeFilter === opt.value
+                    ? opt.value === 'Rent'
+                      ? 'bg-sky-600 text-white'
+                      : 'bg-slate-900 text-white'
+                    : 'bg-slate-50 border border-slate-200 text-slate-700 hover:border-emerald-500'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="group"
@@ -1463,17 +1831,19 @@ export function MarketplacePreview({
       {allItems.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4 text-xs text-slate-600">
           <span className="font-medium">
-            Showing {filtered.length} of {allItems.length} item{allItems.length === 1 ? '' : 's'} for sale
+            Showing {filtered.length} of {allItems.length} item{allItems.length === 1 ? '' : 's'} for sale or rent
           </span>
-          <button
-            type="button"
-            onClick={handleRemoveAllListings}
-            data-testid="remove-all-listings-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Remove All Items</span>
-          </button>
+          {removableItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRemoveAllListings}
+              data-testid="remove-all-listings-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Remove All Items</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1484,22 +1854,33 @@ export function MarketplacePreview({
         >
           <div>
             <p className="font-display font-bold text-base text-slate-900">
-              No items listed for sale right now
+              No items listed for sale or rent right now
             </p>
             <p className="text-sm text-slate-600 mt-1">
-              List textbooks, lab aprons, drafters, or calculators for ₹20–₹100 with a clear
-              return date for fellow VEMU students.
+              Sell or rent out textbooks, lab aprons, drafters, or calculators for ₹20–₹100 with a
+              clear return date for fellow VEMU students.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setActivePanel('sell')}
-            data-testid="empty-sell-item-btn"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Sell an Item</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openListingPanel('Buy')}
+              data-testid="empty-sell-item-btn"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Sell an Item</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openListingPanel('Rent')}
+              data-testid="empty-rent-item-btn"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-display text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <CalendarClock className="w-4 h-4" />
+              <span>Rent Out</span>
+            </button>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
@@ -1507,12 +1888,13 @@ export function MarketplacePreview({
             No matching items found
           </p>
           <p className="text-sm text-slate-600 mt-1">
-            Try clearing your search query, price range, or switching to All categories.
+            Try clearing your search query, listing type, price range, or switching to All categories.
           </p>
           <button
             type="button"
             onClick={() => {
               setCategory('All');
+              setListingModeFilter('All');
               setPickupSpotFilter('All');
               setPriceRange('all');
               setSortBy('newest');
@@ -1555,7 +1937,16 @@ export function MarketplacePreview({
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                     <span className="font-medium text-emerald-700">{item.category}</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-emerald-700">For Sale</span>
+                      <span
+                        data-testid="card-mode-badge"
+                        className={`font-semibold ${
+                          item.mode === 'Rent'
+                            ? 'text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        {getListingModeBadgeLabel(item.mode)}
+                      </span>
                       <button
                         type="button"
                         onClick={() => toggleSaved(item.id)}
@@ -1655,9 +2046,18 @@ export function MarketplacePreview({
                 <div className="mt-5 pt-4 border-t border-slate-100">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-display font-bold text-base text-emerald-700 tabular-nums">
-                        ₹{item.priceInr}
+                      <p
+                        className={`font-display font-bold text-base tabular-nums ${
+                          item.mode === 'Rent' ? 'text-sky-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatListingPriceLabel(item)}
                       </p>
+                      {item.mode === 'Rent' && item.depositInr && item.depositInr > 0 && (
+                        <p className="text-[11px] text-sky-700 font-medium">
+                          + ₹{item.depositInr} refundable deposit
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500 truncate">
                         Pickup: {item.pickupSpot}
                       </p>
@@ -1670,8 +2070,12 @@ export function MarketplacePreview({
                         data-testid="add-to-cart-btn"
                         className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           inCart
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
-                            : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                            ? item.mode === 'Rent'
+                              ? 'bg-sky-50 text-sky-800 border border-sky-300'
+                              : 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                            : item.mode === 'Rent'
+                              ? 'bg-sky-600 text-white hover:bg-sky-500'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-500'
                         }`}
                       >
                         {inCart ? (
@@ -1682,7 +2086,7 @@ export function MarketplacePreview({
                         ) : (
                           <>
                             <ShoppingCart className="w-3.5 h-3.5" />
-                            <span>Add to Cart</span>
+                            <span>{item.mode === 'Rent' ? 'Rent Item' : 'Add to Cart'}</span>
                           </>
                         )}
                       </button>
@@ -1698,7 +2102,7 @@ export function MarketplacePreview({
                           Checkout
                         </button>
                       )}
-                      {item.isUserListing && (
+                      {item.isUserListing && canDeleteListing(item) && (
                         <button
                           type="button"
                           onClick={() => handleRemoveListing(item.id)}

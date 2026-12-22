@@ -19,6 +19,7 @@ import {
   VEMU_DEPARTMENTS,
   buildIdCardSmsMessage,
   buildStudentIdCardPayload,
+  isSafeUploadedImageDataUrl,
   validateAndRegisterStudent,
 } from '../video/timeline';
 import { SmsAlertAction } from './SmsAlertAction';
@@ -75,6 +76,13 @@ export function StudentIdCardPanel({
       setCampusStay(profile.campusStay ?? CAMPUS_STAY_OPTIONS[0]);
       setPhotoDataUrl(profile.photoDataUrl ?? '');
       setSmsAlertsEnabled(profile.smsAlertsEnabled ?? true);
+    } else {
+      setFullName('');
+      setRollNumber('');
+      setPhoneNumber('');
+      setUpiNumber('');
+      setPhotoDataUrl('');
+      setSmsAlertsEnabled(true);
     }
   }, [profile]);
 
@@ -83,12 +91,12 @@ export function StudentIdCardPanel({
       return profile;
     }
     return {
-      fullName: fullName.trim() || 'VEMU Student',
-      rollNumber: rollNumber.trim().toUpperCase() || '234M1A0542',
-      phoneNumber: phoneNumber.trim() || '9876543210',
+      fullName: fullName.trim() || 'Student Name',
+      rollNumber: rollNumber.trim().toUpperCase(),
+      phoneNumber: phoneNumber.trim(),
       department,
       yearOfStudy,
-      upiNumber: upiNumber.trim() || '9876543210@ybl',
+      upiNumber: upiNumber.trim(),
       bloodGroup,
       campusStay,
       photoDataUrl: photoDataUrl || undefined,
@@ -139,15 +147,22 @@ export function StudentIdCardPanel({
   const handlePhotoUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Select a valid image file (PNG or JPG) for your student ID photo.');
+    const allowedMimeTypes = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
+    if (!allowedMimeTypes.has(file.type.toLowerCase())) {
+      setError('Select a PNG, JPG, WEBP, or GIF photo (SVG files are not permitted).');
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      setError('Student ID photo must be under 500 KB.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
+      if (typeof reader.result === 'string' && isSafeUploadedImageDataUrl(reader.result)) {
         setPhotoDataUrl(reader.result);
         setError(null);
+      } else {
+        setError('Invalid photo format. Upload a PNG, JPG, WEBP, or GIF image under 500 KB.');
       }
     };
     reader.readAsDataURL(file);
@@ -265,7 +280,11 @@ export function StudentIdCardPanel({
     ctx.fillText(`${target.department} · ${target.yearOfStudy}`, 244, 310);
     ctx.fillText(`Phone: +91 ${target.phoneNumber}`, 244, 346);
     ctx.fillText(`Campus Stay: ${target.campusStay ?? 'Day Scholar'} · Blood: ${target.bloodGroup ?? 'O+'}`, 244, 382);
-    ctx.fillText(`Payment UPI: ${target.upiNumber}`, 244, 418);
+    ctx.fillText(
+      target.upiNumber ? `Payment UPI: ${target.upiNumber}` : 'Payment UPI: Optional (not linked)',
+      244,
+      418,
+    );
 
     // QR box on right
     if (qrDataUrl) {
@@ -344,7 +363,7 @@ export function StudentIdCardPanel({
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Lokesh Babu"
+                placeholder="Enter full student name"
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -361,7 +380,7 @@ export function StudentIdCardPanel({
                 type="text"
                 value={rollNumber}
                 onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g. 234M1A0542"
+                placeholder="Enter VEMU roll number"
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -470,7 +489,7 @@ export function StudentIdCardPanel({
                   type="tel"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="e.g. 9876543210"
+                  placeholder="Enter 10-digit phone number"
                   className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -481,7 +500,7 @@ export function StudentIdCardPanel({
                 htmlFor="idcard-upi-number"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Payment UPI Number / UPI ID
+                Payment UPI Number / UPI ID (Optional)
               </label>
               <div className="relative">
                 <QrCode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -490,7 +509,7 @@ export function StudentIdCardPanel({
                   type="text"
                   value={upiNumber}
                   onChange={(e) => setUpiNumber(e.target.value)}
-                  placeholder="9876543210 or name@ybl"
+                  placeholder="Optional (e.g. name@ybl)"
                   className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -507,7 +526,7 @@ export function StudentIdCardPanel({
               <input
                 id="idcard-photo-upload"
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp,image/gif"
                 onChange={handlePhotoUpload}
                 className="sr-only"
               />
@@ -679,13 +698,13 @@ export function StudentIdCardPanel({
 
                     <div className="min-w-0 space-y-1.5">
                       <p className="text-[11px] font-mono font-semibold text-emerald-700">
-                        {idMeta.cardId}
+                        {previewProfile.rollNumber ? idMeta.cardId : 'VEMU-ID-PENDING'}
                       </p>
                       <h4 className="font-display font-bold text-lg text-slate-900 leading-snug">
                         {previewProfile.fullName}
                       </h4>
                       <p className="font-mono font-bold text-xs text-slate-800">
-                        Roll No: {previewProfile.rollNumber}
+                        Roll No: {previewProfile.rollNumber || '—'}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                         <span>{previewProfile.department}</span>
@@ -695,9 +714,11 @@ export function StudentIdCardPanel({
                         <span>{previewProfile.campusStay ?? CAMPUS_STAY_OPTIONS[0]}</span>
                       </div>
                       <div className="pt-1 space-y-0.5 text-xs text-slate-600">
-                        <p className="font-mono">Phone: +91 {previewProfile.phoneNumber}</p>
+                        <p className="font-mono">
+                          Phone: {previewProfile.phoneNumber ? `+91 ${previewProfile.phoneNumber}` : '—'}
+                        </p>
                         <p className="font-mono text-emerald-800">
-                          UPI: {previewProfile.upiNumber}
+                          UPI: {previewProfile.upiNumber || '—'}
                         </p>
                         <p>Blood Group: {previewProfile.bloodGroup ?? BLOOD_GROUPS[0]}</p>
                       </div>
@@ -765,21 +786,23 @@ export function StudentIdCardPanel({
                       <p className="font-semibold text-slate-900">Campus Pickup Authorization</p>
                       <p className="mt-1">
                         Present this digital ID at H&amp;S Block 1, ECE &amp; EEE Block 2, CSE
-                        Block 4, Pharmacy Block 9, Cafeteria, or Hostel gates to collect marketplace
-                        orders and verify event passes.
+                        Block 4, Pharmacy Block 9, Cafeteria, or Hostel gates to complete campus
+                        pickups, returns, and verify event passes.
                       </p>
                     </div>
                     <div>
                       <p className="font-semibold text-slate-900">Emergency &amp; UPI Details</p>
                       <p className="mt-1 font-mono text-slate-800">
-                        Holder: {previewProfile.fullName} ({previewProfile.rollNumber})
+                        Holder: {previewProfile.fullName}
+                        {previewProfile.rollNumber ? ` (${previewProfile.rollNumber})` : ''}
                       </p>
                       <p className="font-mono text-slate-800">
-                        Contact: +91 {previewProfile.phoneNumber} · Blood:{' '}
-                        {previewProfile.bloodGroup ?? BLOOD_GROUPS[0]}
+                        Contact:{' '}
+                        {previewProfile.phoneNumber ? `+91 ${previewProfile.phoneNumber}` : '—'} ·
+                        Blood: {previewProfile.bloodGroup ?? BLOOD_GROUPS[0]}
                       </p>
                       <p className="font-mono text-emerald-800">
-                        Linked UPI: {previewProfile.upiNumber}
+                        Linked UPI: {previewProfile.upiNumber || '—'}
                       </p>
                     </div>
                   </div>

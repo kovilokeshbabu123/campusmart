@@ -1145,7 +1145,7 @@ function renderScene6(ctx: CanvasRenderingContext2D, t: number): void {
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('VEMU ID: 234M1A0542', lx + 766, ly + 62);
+  ctx.fillText('VEMU Student Portal', lx + 766, ly + 62);
 
   // Cart indicator
   ctx.fillStyle = '#FFFFFF';

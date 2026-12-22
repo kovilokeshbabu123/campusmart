@@ -1,6 +1,6 @@
 {
   "name": "CampusMart — VEMU Promotional Commercial",
-  "description": "Cinematic 16:9 promotional commercial and interactive brand showcase for CampusMart, the exclusive student marketplace for VEMU Institute of Technology.",
+  "description": "Sell and buy campus essentials at VEMU Institute of Technology (₹20–₹100) with return-date tracking, event passes, and digital student IDs.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

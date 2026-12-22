@@ -4,10 +4,12 @@ import {
   BadgeCheck,
   Calendar,
   CheckCircle2,
+  Download,
   MapPin,
   Phone,
   PlusCircle,
   QrCode,
+  Search,
   Ticket,
   Trash2,
   X,
@@ -21,12 +23,12 @@ import {
   EventStudentPass,
   STUDY_YEARS,
   StudentRegistration,
-  VEMU_COLLEGE_EVENTS,
   VEMU_DEPARTMENTS,
   buildEventPassSmsMessage,
   validateAndIssueEventPass,
 } from '../video/timeline';
 import { AddEventPanel } from './AddEventPanel';
+import type { CampusNotifyPayload } from './MarketplacePreview';
 import { PaymentQrCode } from './PaymentQrCode';
 import { SmsAlertAction } from './SmsAlertAction';
 
@@ -35,6 +37,7 @@ const CUSTOM_EVENTS_STORAGE_KEY = 'campusmart_vemu_custom_events_v1';
 
 interface CollegeEventsSectionProps {
   studentProfile: StudentRegistration | null;
+  onNotify?: (payload: CampusNotifyPayload) => void;
 }
 
 function EventGateQr({ payload, passId }: { payload: string; passId: string }) {
@@ -78,7 +81,10 @@ function EventGateQr({ payload, passId }: { payload: string; passId: string }) {
   );
 }
 
-export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionProps) {
+export function CollegeEventsSection({
+  studentProfile,
+  onNotify,
+}: CollegeEventsSectionProps) {
   const [category, setCategory] = useState<EventCategory>('All');
   const [passes, setPasses] = useState<EventStudentPass[]>(() => {
     try {
@@ -110,6 +116,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
   const [showAddEvent, setShowAddEvent] = useState(false);
   const [eventBanner, setEventBanner] = useState<string | null>(null);
   const [showPasses, setShowPasses] = useState(false);
+  const [passSearch, setPassSearch] = useState('');
 
   const [studentName, setStudentName] = useState(studentProfile?.fullName ?? '');
   const [rollNumber, setRollNumber] = useState(studentProfile?.rollNumber ?? '');
@@ -145,13 +152,15 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
       setYearOfStudy(studentProfile.yearOfStudy);
       setPhoneNumber((prev) => prev || studentProfile.phoneNumber);
       setUpiNumber((prev) => prev || studentProfile.upiNumber);
+    } else {
+      setStudentName('');
+      setRollNumber('');
+      setPhoneNumber('');
+      setUpiNumber('');
     }
   }, [studentProfile]);
 
-  const allEvents = useMemo(
-    () => [...customEvents, ...VEMU_COLLEGE_EVENTS],
-    [customEvents],
-  );
+  const allEvents = customEvents;
 
   const filteredEvents = useMemo(
     () =>
@@ -160,6 +169,23 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
         : allEvents.filter((evt) => evt.category === category),
     [allEvents, category],
   );
+
+  const checkedInCount = useMemo(
+    () => passes.filter((p) => p.checkedIn).length,
+    [passes],
+  );
+
+  const filteredPasses = useMemo(() => {
+    const q = passSearch.trim().toLowerCase();
+    if (!q) return passes;
+    return passes.filter(
+      (p) =>
+        p.passId.toLowerCase().includes(q) ||
+        p.rollNumber.toLowerCase().includes(q) ||
+        p.studentName.toLowerCase().includes(q) ||
+        p.eventTitle.toLowerCase().includes(q),
+    );
+  }, [passes, passSearch]);
 
   const handleOpenPassForm = (evt: CollegeEvent) => {
     setSelectedEvent(evt);
@@ -174,6 +200,15 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
     setEventBanner(
       `Published "${newEvent.title}" (₹${newEvent.passPriceInr} · ${newEvent.venue}) — students can now get passes below.`,
     );
+    onNotify?.({
+      category: 'Events',
+      severity: 'info',
+      title: `New Campus Event · ${newEvent.title}`,
+      message: `${newEvent.schedule} at ${newEvent.venue} · Entry Pass ₹${newEvent.passPriceInr}`,
+      sectionHref: '#college-events',
+      meta: newEvent.category,
+      sourceId: `event:${newEvent.id}`,
+    });
   };
 
   const handleRemoveCustomEvent = (eventId: string) => {
@@ -181,6 +216,12 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
     if (selectedEvent?.id === eventId) {
       setSelectedEvent(null);
     }
+  };
+
+  const handleRemoveAllEvents = () => {
+    setCustomEvents([]);
+    setSelectedEvent(null);
+    setEventBanner(null);
   };
 
   const handleIssuePass = (e: FormEvent) => {
@@ -210,15 +251,130 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
     setLatestPassId(result.pass.passId);
     setSelectedEvent(null);
     setShowPasses(true);
+    onNotify?.({
+      category: 'Events',
+      severity: 'success',
+      title: `Event Pass Issued · ${result.pass.passId}`,
+      message: `${result.pass.eventTitle} · ${result.pass.schedule} at ${result.pass.venue}`,
+      sectionHref: '#college-events',
+      meta: `₹${result.pass.passPriceInr} · ${result.pass.rollNumber}`,
+      sourceId: `pass:${result.pass.passId}`,
+    });
   };
 
   const handleCancelPass = (passId: string) => {
     setPasses((prev) => prev.filter((p) => p.passId !== passId));
   };
 
+  const handleTogglePassCheckIn = (passId: string) => {
+    const target = passes.find((p) => p.passId === passId);
+    const nextChecked = !(target?.checkedIn ?? false);
+    setPasses((prev) =>
+      prev.map((p) => (p.passId === passId ? { ...p, checkedIn: nextChecked } : p)),
+    );
+    if (target) {
+      onNotify?.({
+        category: 'Events',
+        severity: nextChecked ? 'success' : 'info',
+        title: nextChecked
+          ? `Checked In at Gate · ${target.passId}`
+          : `Gate Check-In Reset · ${target.passId}`,
+        message: `${target.eventTitle} · ${target.studentName} (${target.rollNumber})`,
+        sectionHref: '#college-events',
+        meta: target.venue,
+      });
+    }
+  };
+
+  const handleDownloadPassPng = async (pass: EventStudentPass) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 920;
+    canvas.height = 520;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#064E3B';
+    ctx.fillRect(0, 0, 920, 520);
+
+    ctx.fillStyle = '#10B981';
+    ctx.fillRect(0, 118, 920, 5);
+
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '600 16px sans-serif';
+    ctx.fillText('VEMU INSTITUTE OF TECHNOLOGY · DIGITAL EVENT PASS', 132, 54);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText(pass.passId, 132, 92);
+
+    await new Promise<void>((resolve) => {
+      const emblem = new Image();
+      emblem.crossOrigin = 'anonymous';
+      emblem.onload = () => {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(36, 24, 76, 76);
+        ctx.drawImage(emblem, 42, 30, 64, 64);
+        resolve();
+      };
+      emblem.onerror = () => resolve();
+      emblem.src = BRAND_ASSETS.officialEmblem;
+    });
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(pass.eventTitle.slice(0, 44), 36, 182);
+
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '600 18px sans-serif';
+    ctx.fillText(`${pass.schedule} · ${pass.venue}`, 36, 218);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`${pass.studentName} (${pass.rollNumber})`, 36, 286);
+
+    ctx.fillStyle = '#D1FAE5';
+    ctx.font = '500 18px sans-serif';
+    ctx.fillText(`${pass.department} · ${pass.yearOfStudy} · +91 ${pass.phoneNumber}`, 36, 322);
+    const upiSegment = pass.upiNumber ? `UPI: ${pass.upiNumber} · ` : '';
+    ctx.fillText(`${upiSegment}Fee ₹${pass.passPriceInr} (${pass.paymentMethod})`, 36, 356);
+
+    ctx.fillStyle = pass.checkedIn ? '#34D399' : '#ECFDF5';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(pass.checkedIn ? 'STATUS: CHECKED IN AT GATE' : 'STATUS: GATE CHECK READY', 36, 446);
+
+    try {
+      const qrDataUrl = await QRCode.toDataURL(pass.qrPayload, {
+        width: 240,
+        margin: 2,
+        color: { dark: '#064E3B', light: '#FFFFFF' },
+      });
+      await new Promise<void>((resolve) => {
+        const qrImg = new Image();
+        qrImg.onload = () => {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(664, 168, 216, 216);
+          ctx.drawImage(qrImg, 676, 180, 192, 192);
+          resolve();
+        };
+        qrImg.onerror = () => resolve();
+        qrImg.src = qrDataUrl;
+      });
+      ctx.fillStyle = '#A7F3D0';
+      ctx.font = '600 14px monospace';
+      ctx.fillText('SCAN AT VEMU GATE', 694, 412);
+    } catch {
+      // skip qr draw on error
+    }
+
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = `${pass.passId}.png`;
+    link.click();
+  };
+
   return (
-    <section id="college-events" className="py-14 border-t border-slate-200">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+    <section id="college-events" className="py-12 border-t border-slate-200 scroll-mt-20">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-6">
         <div>
           <p className="text-xs font-semibold tracking-wide text-emerald-700">
             02. VEMU College Events &amp; Student Pass
@@ -383,7 +539,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                     type="text"
                     value={studentName}
                     onChange={(e) => setStudentName(e.target.value)}
-                    placeholder="e.g. Lokesh Babu"
+                    placeholder="Enter student name"
                     className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -399,7 +555,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                     type="text"
                     value={rollNumber}
                     onChange={(e) => setRollNumber(e.target.value)}
-                    placeholder="e.g. 234M1A0542"
+                    placeholder="Enter VEMU roll number"
                     className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -463,7 +619,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                       type="tel"
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
-                      placeholder="e.g. 9876543210"
+                      placeholder="Enter 10-digit phone number"
                       className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
@@ -473,7 +629,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                     htmlFor="event-upi-number"
                     className="block text-xs font-semibold text-slate-700 mb-1.5"
                   >
-                    Payment UPI Number / UPI ID
+                    Payment UPI Number / UPI ID (Optional)
                   </label>
                   <div className="relative">
                     <QrCode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -482,7 +638,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                       type="text"
                       value={upiNumber}
                       onChange={(e) => setUpiNumber(e.target.value)}
-                      placeholder="9876543210 or name@ybl"
+                      placeholder="Optional (e.g. name@ybl)"
                       className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                     />
                   </div>
@@ -494,7 +650,7 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                   Pass Payment Method
                 </span>
                 <div
-                  className="grid grid-cols-2 gap-2"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                   role="group"
                   aria-label="Select event pass payment method"
                 >
@@ -502,8 +658,12 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                     <button
                       key={method}
                       type="button"
-                      onClick={() => setPaymentMethod(method)}
-                      className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      data-testid={`event-method-${method.toLowerCase().replace(/\s+/g, '-')}`}
+                      onClick={() => {
+                        setPaymentMethod(method);
+                        setError(null);
+                      }}
+                      className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         paymentMethod === method
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
@@ -526,7 +686,8 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
 
               <button
                 type="submit"
-                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-sm transition-colors cursor-pointer"
+                data-testid="event-pass-submit-btn"
+                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-sm transition-colors cursor-pointer tabular-nums"
               >
                 Issue Student Event Pass (₹{selectedEvent.passPriceInr})
               </button>
@@ -570,8 +731,37 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-5">
-              {passes.map((pass) => (
+            <div className="pt-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="text-xs font-semibold text-slate-700">
+                  Gate Verification:{' '}
+                  <span className="font-mono text-emerald-700">
+                    {checkedInCount} / {passes.length} Checked In
+                  </span>
+                </div>
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <label htmlFor="event-pass-search" className="sr-only">
+                    Search pass ID or roll number
+                  </label>
+                  <input
+                    id="event-pass-search"
+                    type="search"
+                    value={passSearch}
+                    onChange={(e) => setPassSearch(e.target.value)}
+                    placeholder="Search Roll No, Pass ID, or Event..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+              </div>
+
+              {filteredPasses.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-500">
+                  No issued passes match &ldquo;{passSearch}&rdquo;.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {filteredPasses.map((pass) => (
                 <div
                   key={pass.passId}
                   data-testid="issued-event-pass"
@@ -626,7 +816,8 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                           {pass.department} · {pass.yearOfStudy} · +91 {pass.phoneNumber}
                         </p>
                         <p className="font-mono text-emerald-300">
-                          UPI: {pass.upiNumber} · ₹{pass.passPriceInr} ({pass.paymentMethod})
+                          {pass.upiNumber ? `UPI: ${pass.upiNumber} · ` : ''}₹{pass.passPriceInr} (
+                          {pass.paymentMethod})
                         </p>
                       </div>
                     </div>
@@ -634,12 +825,34 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                     <EventGateQr payload={pass.qrPayload} passId={pass.passId} />
                   </div>
 
-                  <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs text-emerald-300">
+                  <div className="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-300">
                     <span className="inline-flex items-center gap-1.5">
                       <BadgeCheck className="w-4 h-4 text-emerald-400" />
-                      Verified Student Entry Pass
+                      {pass.checkedIn ? 'Checked In at VEMU Gate' : 'Verified Student Entry Pass'}
                     </span>
-                    <span className="font-mono">Gate Check Ready</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePassCheckIn(pass.passId)}
+                        data-testid="toggle-pass-checkin-btn"
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          pass.checkedIn
+                            ? 'bg-emerald-500 text-emerald-950 border-emerald-400'
+                            : 'bg-emerald-900/60 text-emerald-100 border-emerald-700 hover:bg-emerald-800'
+                        }`}
+                      >
+                        {pass.checkedIn ? 'Checked In ✓' : 'Check In at Gate'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPassPng(pass)}
+                        data-testid="download-pass-btn"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Pass PNG</span>
+                      </button>
+                    </div>
                   </div>
 
                   {pass.phoneNumber && (
@@ -654,90 +867,155 @@ export function CollegeEventsSection({ studentProfile }: CollegeEventsSectionPro
                   )}
                 </div>
               ))}
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* College Events Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredEvents.map((evt) => {
-          const existingPass = passes.find((p) => p.eventId === evt.id);
-          return (
-            <article
-              key={evt.id}
-              data-testid="college-event-card"
-              className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between hover:border-emerald-400 transition-colors"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-medium text-emerald-700">
-                    {evt.isCustomEvent ? `${evt.category} · Campus Event` : evt.category}
-                  </span>
-                  <span>{evt.schedule}</span>
+      {allEvents.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 text-xs text-slate-600">
+          <span className="font-medium">
+            Showing {filteredEvents.length} of {allEvents.length} scheduled college event
+            {allEvents.length === 1 ? '' : 's'}
+          </span>
+          <button
+            type="button"
+            onClick={handleRemoveAllEvents}
+            data-testid="remove-all-events-btn"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 font-semibold transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Remove All Events</span>
+          </button>
+        </div>
+      )}
+
+      {/* College Events Grid / Empty State */}
+      {allEvents.length === 0 ? (
+        <div
+          data-testid="empty-events-state"
+          className="bg-white border border-dashed border-slate-300 rounded-xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+        >
+          <div>
+            <p className="font-display font-bold text-base text-slate-900">
+              No college events listed right now
+            </p>
+            <p className="text-sm text-slate-600 mt-1">
+              Clubs and departments add VEMU college events only when they are ready to open
+              student pass registrations (₹20–₹100).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddEvent(true);
+              setSelectedEvent(null);
+            }}
+            data-testid="empty-add-event-btn"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-display text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Add Event Now</span>
+          </button>
+        </div>
+      ) : filteredEvents.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
+          <p className="font-display font-semibold text-slate-900">
+            No events found in {category}
+          </p>
+          <p className="text-sm text-slate-600 mt-1">
+            Switch to All categories or add a new {category} event above.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCategory('All')}
+            className="mt-4 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition-colors cursor-pointer"
+          >
+            Show All Events
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredEvents.map((evt) => {
+            const existingPass = passes.find((p) => p.eventId === evt.id);
+            return (
+              <article
+                key={evt.id}
+                data-testid="college-event-card"
+                className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between hover:border-emerald-400 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span className="font-medium text-emerald-700">
+                      {evt.isCustomEvent ? `${evt.category} · Campus Event` : evt.category}
+                    </span>
+                    <span>{evt.schedule}</span>
+                  </div>
+
+                  <h3 className="font-display font-bold text-base text-slate-900 mt-2 leading-snug">
+                    {evt.title}
+                  </h3>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-2">
+                    <span>{evt.organizer}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{evt.spotsAvailable} passes</span>
+                    {evt.isCustomEvent && evt.organizerPhone && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-600">+91 {evt.organizerPhone}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                <h3 className="font-display font-bold text-base text-slate-900 mt-2 leading-snug">
-                  {evt.title}
-                </h3>
+                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-lg text-slate-900 tabular-nums">
+                      ₹{evt.passPriceInr}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">Venue: {evt.venue}</p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-2">
-                  <span>{evt.organizer}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{evt.spotsAvailable} passes</span>
-                  {evt.isCustomEvent && evt.organizerPhone && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono text-slate-600">+91 {evt.organizerPhone}</span>
-                    </>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {existingPass ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowPasses(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Ticket className="w-3.5 h-3.5" />
+                        <span>View Pass</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPassForm(evt)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Ticket className="w-3.5 h-3.5" />
+                        <span>Get Student Pass</span>
+                      </button>
+                    )}
+                    {evt.isCustomEvent && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomEvent(evt.id)}
+                        aria-label={`Remove ${evt.title} event`}
+                        className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-
-              <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-mono font-bold text-lg text-slate-900 tabular-nums">
-                    ₹{evt.passPriceInr}
-                  </p>
-                  <p className="text-xs text-slate-500 truncate">Venue: {evt.venue}</p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {existingPass ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowPasses(true)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Ticket className="w-3.5 h-3.5" />
-                      <span>View Pass</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenPassForm(evt)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Ticket className="w-3.5 h-3.5" />
-                      <span>Get Student Pass</span>
-                    </button>
-                  )}
-                  {evt.isCustomEvent && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCustomEvent(evt.id)}
-                      aria-label={`Remove ${evt.title} event`}
-                      className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

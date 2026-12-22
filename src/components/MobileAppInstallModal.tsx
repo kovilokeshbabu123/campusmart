@@ -5,18 +5,28 @@ import {
   Check,
   Copy,
   Download,
+  MessageSquare,
   MoreVertical,
   PlusSquare,
+  RefreshCw,
   Share,
   Smartphone,
+  Store,
   X,
 } from 'lucide-react';
 import { SmsAlertAction } from './SmsAlertAction';
+import { useAppUpdate } from '../hooks/useAppUpdate';
 import {
+  APP_RELEASE_NOTES,
   MobilePlatform,
-  buildMobileAppShareUrl,
+  buildCapacitorAppConfig,
   buildMobileInstallSmsMessage,
+  buildPlayStoreBubblewrapCommand,
+  buildTwaManifestConfig,
+  buildWhatsAppUri,
+  isDevPreviewOrigin,
   normalizeIndianPhone,
+  resolvePhoneLinkUrl,
 } from '../video/timeline';
 
 interface MobileAppInstallModalProps {
@@ -38,22 +48,32 @@ export function MobileAppInstallModal({
   onTriggerNativeInstall,
   initialPhoneNumber = '',
 }: MobileAppInstallModalProps) {
-  const [activeTab, setActiveTab] = useState<'android' | 'ios'>(
+  const [activeTab, setActiveTab] = useState<'android' | 'ios' | 'stores'>(
     platform === 'ios' ? 'ios' : 'android',
   );
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [copiedStoreCmd, setCopiedStoreCmd] = useState(false);
   const [smsPhone, setSmsPhone] = useState(initialPhoneNumber);
+  const {
+    currentVersion,
+    latestVersion,
+    updateAvailable,
+    checkStatus: updateCheckStatus,
+    applying: applyingUpdate,
+    checkForUpdates,
+    applyUpdate,
+  } = useAppUpdate();
+  const latestRelease = APP_RELEASE_NOTES[0];
 
-  const appUrl = buildMobileAppShareUrl(
-    typeof window !== 'undefined' ? window.location.origin : undefined,
-  );
+  const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const appUrl = resolvePhoneLinkUrl(origin);
+  const isDevHost = isDevPreviewOrigin(appUrl);
+  const bubblewrapCmd = buildPlayStoreBubblewrapCommand(appUrl);
 
   useEffect(() => {
-    if (initialPhoneNumber && !smsPhone) {
-      setSmsPhone(initialPhoneNumber);
-    }
-  }, [initialPhoneNumber, smsPhone]);
+    setSmsPhone(initialPhoneNumber || '');
+  }, [initialPhoneNumber]);
 
   useEffect(() => {
     setActiveTab(platform === 'ios' ? 'ios' : 'android');
@@ -98,6 +118,28 @@ export function MobileAppInstallModal({
     }
   };
 
+  const handleCopyStoreCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(bubblewrapCmd);
+      setCopiedStoreCmd(true);
+      setTimeout(() => setCopiedStoreCmd(false), 2000);
+    } catch {
+      setCopiedStoreCmd(false);
+    }
+  };
+
+  const handleDownloadJsonConfig = (filename: string, data: unknown) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const normalizedPhone = normalizeIndianPhone(smsPhone);
   const isPhoneValid = /^[6-9]\d{9}$/.test(normalizedPhone);
 
@@ -127,10 +169,10 @@ export function MobileAppInstallModal({
                 id="mobile-app-modal-title"
                 className="font-display text-base font-bold tracking-tight truncate"
               >
-                Download CampusMart Mobile App
+                Link &amp; Install CampusMart on Your Phone
               </h2>
               <p className="text-xs text-emerald-100 truncate">
-                Install on Android &amp; iPhone (iOS) · Works Offline
+                Scan QR, send via WhatsApp/SMS, or install on Android &amp; iOS
               </p>
             </div>
           </div>
@@ -154,34 +196,48 @@ export function MobileAppInstallModal({
           {/* Platform Selector Tabs */}
           <div
             role="tablist"
-            aria-label="Mobile operating system"
-            className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200"
+            aria-label="Mobile install and app store options"
+            className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'android'}
               onClick={() => setActiveTab('android')}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'android'
                   ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Android (Chrome)
+              Android
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'ios'}
               onClick={() => setActiveTab('ios')}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'ios'
                   ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              iPhone &amp; iPad (iOS Safari)
+              iPhone (iOS)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'stores'}
+              data-testid="tab-play-app-stores"
+              onClick={() => setActiveTab('stores')}
+              className={`px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'stores'
+                  ? 'bg-white text-emerald-700 shadow-sm border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Play &amp; App Store
             </button>
           </div>
 
@@ -233,7 +289,7 @@ export function MobileAppInstallModal({
                 </ol>
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'ios' ? (
             <div data-testid="ios-install-panel" className="space-y-4">
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
                 <p className="text-xs font-semibold text-slate-900">
@@ -270,6 +326,100 @@ export function MobileAppInstallModal({
                 </ol>
               </div>
             </div>
+          ) : (
+            <div data-testid="stores-publish-panel" className="space-y-3.5">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-950 space-y-1">
+                <p className="font-semibold inline-flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Play Store &amp; App Store Packaging Status</span>
+                </p>
+                <p className="text-emerald-900 leading-relaxed">
+                  Students can install CampusMart immediately from Chrome/Safari without store
+                  approval. To publish CampusMart as a store listing on{' '}
+                  <strong>Google Play Store</strong> and <strong>Apple App Store</strong>, wrap the
+                  live HTTPS URL using the store packaging steps below.
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                <p className="text-xs font-semibold text-slate-900">
+                  1. Google Play Store (Trusted Web Activity / .aab)
+                </p>
+                <ol className="space-y-1.5 text-xs text-slate-700 list-decimal pl-4">
+                  <li>
+                    Generate a signed Android <span className="font-mono">.aab</span> bundle via{' '}
+                    <strong>PWABuilder</strong> or <strong>Bubblewrap CLI</strong>:
+                  </li>
+                  <li>
+                    Set <span className="font-mono">PLAY_STORE_PACKAGE_NAME</span> &amp;{' '}
+                    <span className="font-mono">PLAY_STORE_SHA256_CERT_FINGERPRINTS</span> in server
+                    secrets so <span className="font-mono">/.well-known/assetlinks.json</span>{' '}
+                    verifies your app domain cleanly.
+                  </li>
+                  <li>Upload the signed bundle in Google Play Console ($25 one-time fee).</li>
+                </ol>
+
+                <div className="mt-2 rounded-lg bg-slate-900 text-emerald-200 p-2.5 flex items-center justify-between gap-2">
+                  <code className="text-[11px] font-mono break-all">{bubblewrapCmd}</code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyStoreCommand()}
+                    className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                  >
+                    {copiedStoreCmd ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="download-twa-manifest-btn"
+                    onClick={() =>
+                      handleDownloadJsonConfig('twa-manifest.json', buildTwaManifestConfig(appUrl))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-emerald-600 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Download twa-manifest.json</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="download-capacitor-config-btn"
+                    onClick={() =>
+                      handleDownloadJsonConfig(
+                        'capacitor.config.json',
+                        buildCapacitorAppConfig(appUrl),
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-emerald-600 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Download capacitor.config.json</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+                <p className="text-xs font-semibold text-slate-900">
+                  2. Apple App Store (iOS .ipa via Capacitor / PWABuilder)
+                </p>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Wrap the built <span className="font-mono">dist/</span> bundle with{' '}
+                  <strong>Capacitor iOS</strong> or <strong>PWABuilder iOS</strong>, archive in
+                  Xcode on macOS, and submit to App Store Connect (requires an Apple Developer
+                  account).
+                </p>
+                <p className="text-[11px] text-slate-600 pt-1">
+                  Store Listing Privacy Policy URL:{' '}
+                  <a
+                    href="/privacy"
+                    className="font-mono font-semibold text-emerald-700 hover:underline break-all"
+                  >
+                    {`${appUrl}privacy`}
+                  </a>
+                </p>
+              </div>
+            </div>
           )}
 
           {/* Scan QR or Send App Link to Mobile */}
@@ -292,9 +442,28 @@ export function MobileAppInstallModal({
                   Scan QR on Android or iPhone Camera
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Point your phone camera at this QR code to launch CampusMart on mobile and install it directly onto your home screen.
+                  Point your phone camera at this QR code to open CampusMart directly on your mobile
+                  browser and install it onto your home screen.
                 </p>
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <p
+                  data-testid="phone-link-public-url"
+                  className="text-[11px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 break-all"
+                >
+                  {appUrl}
+                </p>
+                {isDevHost && (
+                  <p
+                    data-testid="phone-link-dev-note"
+                    className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 leading-snug"
+                  >
+                    <strong>Using your own phone now?</strong> Sign in with the same Google account
+                    when prompted. To give other students a public link without Google sign-in,
+                    click <strong>Share</strong> / <strong>Deploy</strong> in the AI Studio top bar
+                    first (the shared <span className="font-mono">ais-pre-</span> link shows 404
+                    until published).
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={handleCopyUrl}
@@ -312,6 +481,17 @@ export function MobileAppInstallModal({
                       </>
                     )}
                   </button>
+
+                  <a
+                    href={buildWhatsAppUri('', buildMobileInstallSmsMessage(appUrl))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="phone-link-whatsapp-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Send to My WhatsApp</span>
+                  </a>
                 </div>
               </div>
             </div>
@@ -328,7 +508,7 @@ export function MobileAppInstallModal({
                   id="mobile-app-sms-phone"
                   type="tel"
                   inputMode="numeric"
-                  placeholder="10-digit mobile number (e.g. 9876543210)"
+                  placeholder="Enter 10-digit mobile number"
                   value={smsPhone}
                   onChange={(e) => setSmsPhone(e.target.value)}
                   className="w-full sm:w-56 px-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-emerald-600"
@@ -342,6 +522,73 @@ export function MobileAppInstallModal({
                 )}
               </div>
             </div>
+          </div>
+
+          {/* App Version & Release Notes */}
+          <div
+            data-testid="modal-version-card"
+            className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900">
+                  App Version <span className="font-mono">v{currentVersion}</span>
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {updateAvailable
+                    ? latestVersion !== currentVersion
+                      ? `Version ${latestVersion} is ready to install.`
+                      : 'A newer build is ready to load.'
+                    : updateCheckStatus === 'up-to-date'
+                      ? 'You are on the latest version.'
+                      : updateCheckStatus === 'error'
+                        ? 'Could not reach the server right now.'
+                        : 'Installed apps check automatically for new releases.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={updateCheckStatus === 'checking' || applyingUpdate}
+                onClick={() => {
+                  if (updateAvailable) {
+                    void applyUpdate();
+                  } else {
+                    void checkForUpdates();
+                  }
+                }}
+                data-testid="modal-check-updates-btn"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:cursor-wait ${
+                  updateAvailable
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'border border-slate-300 bg-white hover:border-emerald-600 text-slate-800'
+                }`}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${updateCheckStatus === 'checking' || applyingUpdate ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {applyingUpdate
+                    ? 'Updating...'
+                    : updateAvailable
+                      ? 'Update Now'
+                      : updateCheckStatus === 'checking'
+                        ? 'Checking...'
+                        : 'Check for Updates'}
+                </span>
+              </button>
+            </div>
+            {latestRelease && latestRelease.highlights.length > 0 && (
+              <div className="pt-2 border-t border-slate-200">
+                <p className="text-[11px] font-semibold text-slate-700">
+                  What&apos;s new in v{latestRelease.version}
+                </p>
+                <ul className="mt-1.5 space-y-1 text-[11px] text-slate-600 list-disc pl-4">
+                  {latestRelease.highlights.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
       </div>

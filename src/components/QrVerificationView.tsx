@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
   Calendar,
+  Check,
+  Copy,
   CreditCard,
   MapPin,
   MessageSquare,
   Phone,
+  Smartphone,
   Ticket,
 } from 'lucide-react';
 import { BRAND_ASSETS, QrVerificationData, buildSmsUri } from '../video/timeline';
@@ -16,6 +20,18 @@ interface QrVerificationViewProps {
 }
 
 export function QrVerificationView({ data, onBackToStorefront }: QrVerificationViewProps) {
+  const [copiedSms, setCopiedSms] = useState(false);
+
+  const handleCopySms = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSms(true);
+      setTimeout(() => setCopiedSms(false), 2000);
+    } catch {
+      setCopiedSms(false);
+    }
+  };
+
   return (
     <div
       data-testid="qr-verification-view"
@@ -48,10 +64,16 @@ export function QrVerificationView({ data, onBackToStorefront }: QrVerificationV
             <BadgeCheck className="w-4 h-4 text-emerald-700 shrink-0" />
             {data.type === 'id'
               ? 'Verified VEMU Student ID Card'
-              : 'Verified VEMU College Event Gate Pass'}
+              : data.type === 'pass'
+                ? 'Verified VEMU College Event Gate Pass'
+                : 'CampusMart Mobile SMS Launcher'}
           </span>
           <span className="font-mono text-xs font-bold text-emerald-800">
-            {data.type === 'id' ? data.cardId : data.passId}
+            {data.type === 'id'
+              ? data.cardId
+              : data.type === 'pass'
+                ? data.passId
+                : `+91 ${data.phoneNumber}`}
           </span>
         </div>
 
@@ -127,7 +149,7 @@ export function QrVerificationView({ data, onBackToStorefront }: QrVerificationV
               <span className="font-mono font-semibold">Valid {data.academicValidity}</span>
             </div>
           </div>
-        ) : (
+        ) : data.type === 'pass' ? (
           <div className="p-6 space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -172,6 +194,47 @@ export function QrVerificationView({ data, onBackToStorefront }: QrVerificationV
               </div>
             </div>
           </div>
+        ) : (
+          <div data-testid="qr-sms-launcher" className="p-6 space-y-5">
+            <div>
+              <p className="text-xs text-slate-500">Send SMS To</p>
+              <p className="font-mono font-bold text-lg text-slate-900 mt-0.5">
+                +91 {data.phoneNumber}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs font-mono text-slate-800 leading-relaxed break-words">
+              {data.message}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={buildSmsUri(data.phoneNumber, data.message)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-xs transition-colors whitespace-nowrap"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Open Phone Messages App</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => handleCopySms(data.message)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-emerald-600 text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedSms ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Copied SMS Text</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy SMS Text</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Footer Action */}
@@ -190,3 +253,4 @@ export function QrVerificationView({ data, onBackToStorefront }: QrVerificationV
     </div>
   );
 }
+

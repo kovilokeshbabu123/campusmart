@@ -97,7 +97,56 @@ export function AddEventPanel({ profile, onPublish, onClose }: AddEventPanelProp
         </button>
       </div>
 
-      <form noValidate onSubmit={handleSubmit} className="pt-6 space-y-5">
+      <form noValidate onSubmit={handleSubmit} className="pt-5 space-y-5">
+        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
+          <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick fill:</span>
+          {[
+            {
+              label: 'Tech Hackathon (₹50)',
+              title: 'VEMU TechFest — 24h Coding Sprint',
+              category: 'Technical' as const,
+              venue: CAMPUS_PICKUP_SPOTS[2],
+              schedule: 'Fri · 9:30 AM – 4:30 PM',
+              price: '50',
+              spots: '120',
+            },
+            {
+              label: 'Robotics Workshop (₹40)',
+              title: 'Circuitronix IoT & Embedded Workshop',
+              category: 'Workshop' as const,
+              venue: CAMPUS_PICKUP_SPOTS[1],
+              schedule: 'Sat · 10:00 AM – 3:00 PM',
+              price: '40',
+              spots: '80',
+            },
+            {
+              label: 'Placement Meetup (₹20)',
+              title: 'Campus Coding & Interview Prep Session',
+              category: 'Campus Club' as const,
+              venue: CAMPUS_PICKUP_SPOTS[4],
+              schedule: 'Wed · 2:00 PM – 4:00 PM',
+              price: '20',
+              spots: '60',
+            },
+          ].map((tpl) => (
+            <button
+              key={tpl.label}
+              type="button"
+              onClick={() => {
+                setTitle(tpl.title);
+                setCategory(tpl.category);
+                setVenue(tpl.venue);
+                setSchedule(tpl.schedule);
+                setPassPriceInput(tpl.price);
+                setSpotsInput(tpl.spots);
+              }}
+              className="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:border-emerald-500 hover:bg-emerald-50 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {tpl.label}
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
             <label
@@ -258,7 +307,7 @@ export function AddEventPanel({ profile, onPublish, onClose }: AddEventPanelProp
                 type="tel"
                 value={organizerPhone}
                 onChange={(e) => setOrganizerPhone(e.target.value)}
-                placeholder="e.g. 9876543210"
+                placeholder="Enter 10-digit phone number"
                 className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -278,7 +327,7 @@ export function AddEventPanel({ profile, onPublish, onClose }: AddEventPanelProp
                 type="text"
                 value={organizerUpiNumber}
                 onChange={(e) => setOrganizerUpiNumber(e.target.value)}
-                placeholder="9876543210 or club@ybl"
+                placeholder="Enter UPI number or UPI ID"
                 className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>

@@ -1,0 +1,19 @@
+[
+  {
+    "rollNumber": "234M1A9452",
+    "passwordHash": "ddf922721249df0d12367e011f613324:0e3e4b0eec86541b92c952cc13424e04bc67957c468c8c2bb014cfd78b4bcce3b06f3f268a82a66b761451b623fb5936921ae4ce1a5e0656825155ff785e218e",
+    "profile": {
+      "fullName": "Ananya Student",
+      "rollNumber": "234M1A9452",
+      "phoneNumber": "9876543210",
+      "department": "CSE",
+      "yearOfStudy": "3rd Year",
+      "upiNumber": "",
+      "campusStay": "Day Scholar",
+      "smsAlertsEnabled": true,
+      "registeredAt": "2026-12-09T04:53:03.539Z"
+    },
+    "createdAt": "2026-12-09T04:53:03.539Z",
+    "updatedAt": "2026-12-09T04:53:03.539Z"
+  }
+]

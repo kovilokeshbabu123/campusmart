@@ -4,7 +4,7 @@ import { MobileAppInstallModal } from './MobileAppInstallModal';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'hero' | 'banner';
+  variant?: 'header' | 'hero' | 'banner' | 'quick-card';
   studentPhoneNumber?: string;
 }
 
@@ -57,26 +57,46 @@ export function PWAInstallButton({
         </button>
       )}
 
+      {variant === 'quick-card' && (
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          data-testid="hero-install-app-btn"
+          className="group text-left bg-white border border-slate-200 hover:border-emerald-500 rounded-xl p-4 transition-all duration-150 hover:-translate-y-0.5 cursor-pointer flex items-start gap-3.5"
+        >
+          <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 transition-colors">
+            <Smartphone className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-display font-bold text-sm text-slate-900">Link to My Phone</p>
+            <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+              Scan QR, send link via SMS/WhatsApp, or install app
+            </p>
+          </div>
+        </button>
+      )}
+
       {variant === 'banner' && (
         <section
           aria-label="Mobile app download for Android and iOS"
-          className="mt-8 rounded-2xl bg-white border border-slate-200 p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 shadow-xs"
+          className="mt-6 rounded-2xl bg-emerald-950 text-white border border-emerald-900 p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
         >
           <div className="flex items-start sm:items-center gap-4">
             <img
               src="/pwa-192x192.png"
               alt="CampusMart Android and iOS App Icon"
-              className="w-14 h-14 rounded-2xl shrink-0 border border-emerald-200"
+              className="w-14 h-14 rounded-2xl shrink-0 border border-emerald-700 bg-white"
             />
             <div>
-              <p className="text-xs font-semibold text-emerald-700">
-                Android &amp; iPhone Mobile App
+              <p className="text-xs font-semibold text-emerald-300">
+                Link to Android, iPhone &amp; App Stores
               </p>
-              <h2 className="font-display text-lg font-bold text-slate-900 mt-0.5">
-                Install CampusMart on Your Phone
+              <h2 className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
+                Link &amp; Install CampusMart on Your Phone
               </h2>
-              <p className="text-xs text-slate-600 mt-1 max-w-xl leading-relaxed">
-                Add CampusMart to your Android or iOS home screen for instant campus listings, UPI QR checkout, Student ID Card, and Event Passes — even on weak campus Wi-Fi.
+              <p className="text-xs text-emerald-100/80 mt-1 max-w-xl leading-relaxed">
+                Scan the phone QR code, text the live app link to your WhatsApp or mobile number,
+                or package it for Google Play Store and Apple App Store.
               </p>
             </div>
           </div>
@@ -88,7 +108,7 @@ export function PWAInstallButton({
                 onClick={() => {
                   void install();
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-display font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
                 <span>Install on Android</span>
@@ -98,10 +118,10 @@ export function PWAInstallButton({
               type="button"
               onClick={() => setModalOpen(true)}
               data-testid="banner-install-app-btn"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-emerald-600 text-slate-900 font-display font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-950 font-display font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <Smartphone className="w-4 h-4 text-emerald-700" />
-              <span>Android &amp; iOS Guide + QR</span>
+              <span>Install &amp; Store Guide</span>
             </button>
           </div>
         </section>

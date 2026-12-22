@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { BadgeCheck, Phone, QrCode, UserCheck, X } from 'lucide-react';
 import {
   STUDY_YEARS,
@@ -31,6 +31,24 @@ export function StudentRegistrationPanel({
   const [smsAlertsEnabled, setSmsAlertsEnabled] = useState(profile?.smsAlertsEnabled ?? true);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (profile) {
+      setFullName(profile.fullName);
+      setRollNumber(profile.rollNumber);
+      setPhoneNumber(profile.phoneNumber);
+      setDepartment(profile.department);
+      setYearOfStudy(profile.yearOfStudy);
+      setUpiNumber(profile.upiNumber);
+      setSmsAlertsEnabled(profile.smsAlertsEnabled ?? true);
+    } else {
+      setFullName('');
+      setRollNumber('');
+      setPhoneNumber('');
+      setUpiNumber('');
+      setSmsAlertsEnabled(true);
+    }
+  }, [profile]);
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const res = validateAndRegisterStudent({
@@ -58,11 +76,11 @@ export function StudentRegistrationPanel({
       <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <h3 className="font-display font-bold text-lg text-slate-900">
-            VEMU Student Registration &amp; Payment UPI
+            VEMU Student Registration
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
-            Register once with your VEMU Roll Number, phone number, and Payment UPI number for faster
-            buying, selling, and campus swaps.
+            Register once with your VEMU Roll Number and phone number for faster campus orders,
+            sales, ID verification, and event passes (Payment UPI is optional).
           </p>
         </div>
         <button
@@ -90,7 +108,7 @@ export function StudentRegistrationPanel({
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Lokesh Babu"
+                placeholder="Enter your full name"
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -107,7 +125,7 @@ export function StudentRegistrationPanel({
                 type="text"
                 value={rollNumber}
                 onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g. 234M1A0542"
+                placeholder="Enter VEMU roll number"
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -172,7 +190,7 @@ export function StudentRegistrationPanel({
                   type="tel"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="e.g. 9876543210"
+                  placeholder="Enter 10-digit phone number"
                   className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -183,7 +201,7 @@ export function StudentRegistrationPanel({
                 htmlFor="reg-upi-number"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Payment UPI Number / UPI ID
+                Payment UPI Number / UPI ID (Optional)
               </label>
               <div className="relative">
                 <QrCode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -192,7 +210,7 @@ export function StudentRegistrationPanel({
                   type="text"
                   value={upiNumber}
                   onChange={(e) => setUpiNumber(e.target.value)}
-                  placeholder="9876543210 or name@ybl"
+                  placeholder="Optional (e.g. name@ybl)"
                   className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -212,7 +230,7 @@ export function StudentRegistrationPanel({
             />
             <span>
               Link my <strong className="font-semibold text-slate-900">+91 mobile number</strong> to
-              receive CampusMart SMS alerts for order pickups, seller inquiries, and event passes.
+              receive CampusMart SMS alerts for order pickups, item returns, and event passes.
             </span>
           </label>
 
@@ -275,9 +293,9 @@ export function StudentRegistrationPanel({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-emerald-200/80">Payment UPI Number</span>
+                    <span className="text-emerald-200/80">Payment UPI</span>
                     <span className="font-mono font-semibold text-emerald-300">
-                      {profile.upiNumber}
+                      {profile.upiNumber || 'Optional — not linked'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -293,11 +311,12 @@ export function StudentRegistrationPanel({
             ) : (
               <div className="mt-5">
                 <p className="font-display font-semibold text-base text-white">
-                  Instant Checkout &amp; UPI Payouts
+                  Fast Checkout &amp; Campus Identity
                 </p>
                 <p className="text-xs text-emerald-100/80 mt-2 leading-relaxed">
                   Saving your VEMU student registration automatically prefills your name, roll
-                  number, phone number, and Payment UPI number during checkout and item listings.
+                  number, phone number, and optional Payment UPI during order checkout, event
+                  passes, and sell listings.
                 </p>
               </div>
             )}

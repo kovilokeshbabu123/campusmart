@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Verified VEMU Institute of Technology student account and CampusMart sell/pickup profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authenticated student.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google email address of the student.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Student full name.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "rollNumber": {
+          "type": "string",
+          "description": "Uppercase VEMU Roll Number (e.g. 234M1A0542).",
+          "minLength": 6,
+          "maxLength": 14,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "10-digit Indian mobile number.",
+          "pattern": "^[6-9][0-9]{9}$"
+        },
+        "department": {
+          "type": "string",
+          "description": "VEMU academic department.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "yearOfStudy": {
+          "type": "string",
+          "description": "Academic year of study.",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "upiNumber": {
+          "type": "string",
+          "description": "Optional student Payment UPI number or UPI ID (empty string if not linked).",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "campusStay": {
+          "type": "string",
+          "description": "Day Scholar or Hostel stay indicator.",
+          "maxLength": 60
+        },
+        "smsAlertsEnabled": {
+          "type": "boolean",
+          "description": "Whether mobile SMS order/event alerts are enabled."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student"],
+          "description": "Fixed student role assigned on profile creation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the student profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the student profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "fullName",
+        "rollNumber",
+        "phoneNumber",
+        "department",
+        "yearOfStudy",
+        "upiNumber",
+        "smsAlertsEnabled",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/students/{userId}": {
+      "schema": {
+        "$ref": "#/entities/StudentProfile"
+      },
+      "description": "Private student profile documents containing VEMU roll number, phone, email, and optional UPI details."
+    }
+  }
+}

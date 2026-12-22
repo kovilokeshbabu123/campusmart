@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'kovilokeshbabu123@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStudentProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'fullName',
+          'rollNumber',
+          'phoneNumber',
+          'department',
+          'yearOfStudy',
+          'upiNumber',
+          'smsAlertsEnabled',
+          'role',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'fullName',
+          'rollNumber',
+          'phoneNumber',
+          'department',
+          'yearOfStudy',
+          'upiNumber',
+          'campusStay',
+          'smsAlertsEnabled',
+          'role',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('email' in request.auth.token) || data.email == request.auth.token.email) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.rollNumber is string && data.rollNumber.size() >= 6 && data.rollNumber.size() <= 14 &&
+        data.rollNumber.matches('^[A-Z0-9]+$') &&
+        data.phoneNumber is string && data.phoneNumber.matches('^[6-9][0-9]{9}$') &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 60 &&
+        data.yearOfStudy is string && data.yearOfStudy.size() >= 2 && data.yearOfStudy.size() <= 30 &&
+        data.upiNumber is string && (data.upiNumber.size() == 0 || (data.upiNumber.size() >= 5 && data.upiNumber.size() <= 80)) &&
+        (!('campusStay' in data) || (data.campusStay is string && data.campusStay.size() <= 60)) &&
+        data.smsAlertsEnabled is bool &&
+        data.role == 'student' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /students/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidStudentProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidStudentProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'fullName',
+              'rollNumber',
+              'phoneNumber',
+              'department',
+              'yearOfStudy',
+              'upiNumber',
+              'campusStay',
+              'smsAlertsEnabled',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+  }
+}

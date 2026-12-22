@@ -9,11 +9,11 @@ export function BrandReferencesSection() {
   };
 
   return (
-    <section id="brand-assets" className="py-14 border-t border-slate-200">
+    <section id="brand-assets" className="py-14 border-t border-slate-200 scroll-mt-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
           <p className="text-xs font-semibold tracking-wide text-emerald-700">
-            03. Official Brand References
+            06. Official Brand References
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
             VEMU Institute of Technology Assets &amp; CampusMart Identity
@@ -108,21 +108,21 @@ export function BrandReferencesSection() {
 
         {/* Separate CampusMart Brand Identity Card */}
         <article className="bg-emerald-950 text-white rounded-xl p-4 flex flex-col justify-between">
-          <div className="aspect-[16/10] rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 flex flex-col items-center justify-center p-4">
-            <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center shadow-md">
+          <div className="aspect-[16/10] rounded-lg bg-gradient-to-br from-emerald-900 to-emerald-800 border border-emerald-700/60 flex flex-col items-center justify-center p-4">
+            <div className="w-11 h-11 rounded-xl bg-white flex items-center justify-center shadow-sm">
               <svg
                 viewBox="0 0 32 32"
-                className="w-7 h-7"
+                className="w-6 h-6"
                 fill="none"
                 aria-hidden="true"
               >
                 <path
                   d="M11 11V9a5 5 0 0 1 10 0v2"
-                  stroke="#16A34A"
+                  stroke="#059669"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                 />
-                <rect x="6" y="11" width="20" height="15" rx="3" fill="#16A34A" />
+                <rect x="6" y="11" width="20" height="15" rx="3" fill="#059669" />
                 <path
                   d="M10.5 20.5L13.5 16L16 19L18.5 16L21.5 20.5"
                   stroke="#FFFFFF"
@@ -132,17 +132,17 @@ export function BrandReferencesSection() {
                 />
               </svg>
             </div>
-            <span className="font-display font-extrabold tracking-tight text-lg text-white mt-2">
-              CAMPUSMART
+            <span className="font-display font-extrabold tracking-tight text-base text-white mt-2.5">
+              CampusMart
             </span>
           </div>
           <div className="mt-4">
-            <p className="text-xs font-mono text-emerald-300">Marketplace Identity · Green &amp; White</p>
+            <p className="text-xs font-mono text-emerald-300">Campus Sell Identity · Green &amp; White</p>
             <h3 className="font-display font-bold text-base text-white mt-1">
               Distinct CampusMart Brand
             </h3>
             <p className="text-sm text-emerald-100/80 mt-1.5 leading-relaxed">
-              Visually independent emerald green &amp; crisp white identity for student commerce.
+              Visually independent emerald green &amp; crisp white identity for VEMU student buying and selling.
             </p>
           </div>
         </article>

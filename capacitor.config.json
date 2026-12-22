@@ -1,0 +1,18 @@
+{
+  "appId": "in.edu.vemu.campusmart",
+  "appName": "CampusMart",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app",
+    "cleartext": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "scheme": "CampusMart"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F8FAF9"
+  }
+}

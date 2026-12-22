@@ -1,0 +1,40 @@
+{
+  "packageId": "in.edu.vemu.campusmart",
+  "host": "ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app",
+  "name": "CampusMart — VEMU Student Sell Portal",
+  "launcherName": "CampusMart",
+  "display": "standalone",
+  "themeColor": "#059669",
+  "themeColorDark": "#064E3B",
+  "navigationColor": "#059669",
+  "navigationColorDark": "#064E3B",
+  "navigationDividerColor": "#E2E8F0",
+  "backgroundColor": "#F8FAF9",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/pwa-maskable-512x512.png",
+  "monochromeIconUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/pwa-192x192.png",
+  "shortcuts": [
+    {
+      "name": "Browse for Sale",
+      "shortName": "Sell",
+      "url": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/?autostart=1#sell",
+      "chosenIconUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/pwa-192x192.png"
+    },
+    {
+      "name": "College Event Pass",
+      "shortName": "Events",
+      "url": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/?autostart=1#college-events",
+      "chosenIconUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://ais-pre-yuxsmso3awe35yaz3i4u35-526674237029.asia-east1.run.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": "true",
+  "isChromeOSOnly": false,
+  "orientation": "portrait",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1
+}

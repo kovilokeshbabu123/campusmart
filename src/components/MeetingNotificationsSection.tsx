@@ -324,7 +324,15 @@ export function MeetingNotificationsSection({
           </div>
 
           {!vendorToken ? (
-            <div className="pt-4">
+            <div className="pt-4 space-y-3">
+              {formError && (
+                <p
+                  role="alert"
+                  className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 max-w-md mx-auto"
+                >
+                  {formError}
+                </p>
+              )}
               <StaffPasscodeGate
                 configured={vendorConfigured}
                 loading={vendorStatusLoading}
@@ -340,7 +348,10 @@ export function MeetingNotificationsSection({
                 }
                 submitLabel="Unlock Circular Publishing"
                 setupSubmitLabel="Set Staff Passcode & Unlock"
-                onAuthenticated={onVendorAuthenticated}
+                onAuthenticated={(token, source) => {
+                  setFormError(null);
+                  onVendorAuthenticated(token, source);
+                }}
               />
             </div>
           ) : (
@@ -774,6 +785,9 @@ export function MeetingNotificationsSection({
                           setFormError(
                             'Unlock the staff passcode below before deleting an official meeting circular.',
                           );
+                          document
+                            .getElementById('meeting-notifications')
+                            ?.scrollIntoView({ behavior: 'smooth' });
                           return;
                         }
                         void onDeleteMeeting(meeting.id).catch((err: unknown) => {

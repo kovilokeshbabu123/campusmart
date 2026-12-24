@@ -103,9 +103,15 @@ export function QrVerificationView({ data, onBackToStorefront }: QrVerificationV
                 <p className="font-semibold text-slate-900 mt-0.5">{data.yearOfStudy}</p>
               </div>
               <div>
-                <p className="text-slate-500">Campus Stay</p>
+                <p className="text-slate-500">Campus Stay / Transport</p>
                 <p className="font-semibold text-slate-900 mt-0.5">{data.campusStay}</p>
               </div>
+              {data.passoutYear && (
+                <div>
+                  <p className="text-slate-500">Years to Passout</p>
+                  <p className="font-mono font-semibold text-slate-900 mt-0.5">{data.passoutYear}</p>
+                </div>
+              )}
               <div>
                 <p className="text-slate-500">Blood Group</p>
                 <p className="font-semibold text-slate-900 mt-0.5">{data.bloodGroup}</p>

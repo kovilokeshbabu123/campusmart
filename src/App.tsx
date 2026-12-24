@@ -47,6 +47,7 @@ import {
 import {
   BRAND_ASSETS,
   CampusNotification,
+  MarketplaceCategory,
   MeetingNotification,
   QrVerificationData,
   StudentRegistration,
@@ -59,6 +60,7 @@ import {
   getNotificationCategoryLabel,
   markAllNotificationsRead,
   markNotificationRead,
+  mergeMeetingLists,
   parseQrVerificationSearch,
 } from './video/timeline';
 
@@ -157,6 +159,10 @@ export default function App() {
     panel: 'sell' | 'register' | 'idcard' | 'checkout' | 'orders';
     nonce: number;
   } | null>(null);
+  const [categoryRequest, setCategoryRequest] = useState<{
+    category: Exclude<MarketplaceCategory, 'All'>;
+    nonce: number;
+  } | null>(null);
   const [sellPrefill, setSellPrefill] = useState<SellItemPrefill | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -195,7 +201,7 @@ export default function App() {
     return null;
   });
 
-  const [meetings, setMeetings] = useState<MeetingNotification[]>(() => {
+  const [apiMeetings, setApiMeetings] = useState<MeetingNotification[]>(() => {
     try {
       const raw = localStorage.getItem(MEETINGS_STORAGE_KEY);
       if (raw) {
@@ -207,6 +213,11 @@ export default function App() {
     }
     return [];
   });
+  const [cloudMeetings, setCloudMeetings] = useState<MeetingNotification[]>([]);
+  const meetings = useMemo(
+    () => mergeMeetingLists(apiMeetings, cloudMeetings),
+    [apiMeetings, cloudMeetings],
+  );
 
   const [acknowledgedMeetingIds, setAcknowledgedMeetingIds] = useState<string[]>(() => {
     try {
@@ -259,6 +270,7 @@ export default function App() {
   });
 
   const seenMeetingIdsRef = useRef<Set<string>>(new Set(meetings.map((m) => m.id)));
+  const syncMeetingsRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const notificationsRef = useRef<CampusNotification[]>(notifications);
@@ -273,6 +285,7 @@ export default function App() {
       }
 
       void fetchStudentProfileFromFirestore(user.uid)
+        .catch(() => null)
         .then((firestoreProfile) => {
           if (firestoreProfile) {
             setStudentProfile(firestoreProfile);
@@ -282,10 +295,6 @@ export default function App() {
             setGoogleNeedsProfile(true);
             setLoginPageOpen(true);
           }
-        })
-        .catch(() => {
-          // If Firestore lookup fails, stay on profile completion step rather than silently dropping auth
-          setGoogleNeedsProfile(true);
         });
     });
 
@@ -465,11 +474,39 @@ export default function App() {
     });
   }, [meetings, acknowledgedMeetingIds, studentProfile?.department, studentProfile?.yearOfStudy]);
 
+  const notifyForNewMeetings = useCallback(
+    (incomingMeetings: readonly MeetingNotification[]) => {
+      for (const mtg of incomingMeetings) {
+        if (!seenMeetingIdsRef.current.has(mtg.id)) {
+          seenMeetingIdsRef.current.add(mtg.id);
+          if (
+            doesMeetingAffectStudent(mtg, studentProfile?.department, studentProfile?.yearOfStudy)
+          ) {
+            const mtgNotif = buildNotificationFromMeeting(mtg);
+            pushCampusNotification({
+              category: mtgNotif.category,
+              severity: mtgNotif.severity,
+              title: mtgNotif.title,
+              message: mtgNotif.message,
+              sectionHref: mtgNotif.sectionHref,
+              meta: mtgNotif.meta,
+              sourceId: mtgNotif.sourceId,
+            });
+          }
+        }
+      }
+    },
+    [studentProfile?.department, studentProfile?.yearOfStudy, pushCampusNotification],
+  );
+
+  const notifyForNewMeetingsRef = useRef(notifyForNewMeetings);
+  notifyForNewMeetingsRef.current = notifyForNewMeetings;
+
   useEffect(() => {
     let active = true;
     const syncMeetings = async () => {
       try {
-        const res = await fetch('/api/meetings');
+        const res = await fetch('/api/meetings', { cache: 'no-store' });
         if (!res.ok) return;
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
@@ -477,54 +514,46 @@ export default function App() {
         } | null;
         if (!active || !data?.ok || !Array.isArray(data.meetings)) return;
 
-        for (const mtg of data.meetings) {
-          if (!seenMeetingIdsRef.current.has(mtg.id)) {
-            seenMeetingIdsRef.current.add(mtg.id);
-            if (
-              doesMeetingAffectStudent(mtg, studentProfile?.department, studentProfile?.yearOfStudy)
-            ) {
-              const mtgNotif = buildNotificationFromMeeting(mtg);
-              pushCampusNotification({
-                category: mtgNotif.category,
-                severity: mtgNotif.severity,
-                title: mtgNotif.title,
-                message: mtgNotif.message,
-                sectionHref: mtgNotif.sectionHref,
-                meta: mtgNotif.meta,
-                sourceId: mtgNotif.sourceId,
-              });
-            }
-          }
-        }
-        setMeetings(data.meetings);
+        notifyForNewMeetingsRef.current(data.meetings);
+        setApiMeetings(data.meetings);
       } catch {
         // Keep cached local meetings if offline
       }
     };
 
+    syncMeetingsRef.current = syncMeetings;
     void syncMeetings();
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncMeetings();
+      }
+    }, 15000);
+
+    const onFocus = () => {
       void syncMeetings();
-    }, 30000);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncMeetings();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       active = false;
+      syncMeetingsRef.current = () => Promise.resolve();
       window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [studentProfile?.department, studentProfile?.yearOfStudy, pushCampusNotification]);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribeToMeetingsFromFirestore(
-      (cloudMeetings) => {
-        if (cloudMeetings.length === 0) return;
-        setMeetings((prev) => {
-          const map = new Map<string, MeetingNotification>();
-          for (const m of cloudMeetings) map.set(m.id, m);
-          for (const m of prev) {
-            if (!map.has(m.id)) map.set(m.id, m);
-          }
-          return Array.from(map.values());
-        });
+      (nextCloudMeetings) => {
+        notifyForNewMeetingsRef.current(nextCloudMeetings);
+        setCloudMeetings(nextCloudMeetings);
       },
       () => {
         // keep /api/meetings and cached local meetings if offline
@@ -591,7 +620,7 @@ export default function App() {
     }
     const savedMeeting = data.meeting;
     seenMeetingIdsRef.current.add(savedMeeting.id);
-    setMeetings((prev) => [savedMeeting, ...prev.filter((m) => m.id !== savedMeeting.id)]);
+    setApiMeetings((prev) => [savedMeeting, ...prev.filter((m) => m.id !== savedMeeting.id)]);
     if (
       firebaseUser?.emailVerified &&
       firebaseUser.email === 'kovilokeshbabu123@gmail.com'
@@ -608,6 +637,7 @@ export default function App() {
       meta: mtgNotif.meta,
       sourceId: mtgNotif.sourceId,
     });
+    void syncMeetingsRef.current();
   };
 
   const handleAcknowledgeMeeting = (id: string) => {
@@ -638,7 +668,8 @@ export default function App() {
     if (!res.ok || !data?.ok) {
       throw new Error(data?.error ?? 'Could not remove official meeting circular.');
     }
-    setMeetings((prev) => prev.filter((m) => m.id !== id));
+    setApiMeetings((prev) => prev.filter((m) => m.id !== id));
+    setCloudMeetings((prev) => prev.filter((m) => m.id !== id));
     setAcknowledgedMeetingIds((prev) => prev.filter((item) => item !== id));
     if (
       firebaseUser?.emailVerified &&
@@ -1229,6 +1260,7 @@ export default function App() {
 
         <MarketplacePreview
           externalPanelRequest={panelRequest}
+          externalCategoryRequest={categoryRequest}
           sellPrefill={sellPrefill}
           studentProfile={studentProfile}
           onStudentProfileChange={handleProfileChange}

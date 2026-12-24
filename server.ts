@@ -467,6 +467,7 @@ async function startServer() {
   });
 
   app.get('/api/meetings', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ ok: true, meetings: meetingNotificationsStore });
   });
 
@@ -568,6 +569,7 @@ async function startServer() {
       phoneNumber: typeof body.phoneNumber === 'string' ? body.phoneNumber : '',
       department: typeof body.department === 'string' ? body.department : '',
       yearOfStudy: typeof body.yearOfStudy === 'string' ? body.yearOfStudy : '',
+      passoutYear: typeof body.passoutYear === 'string' ? body.passoutYear : undefined,
       upiNumber: typeof body.upiNumber === 'string' ? body.upiNumber : '',
       campusStay:
         typeof body.campusStay === 'string' &&
@@ -683,6 +685,8 @@ async function startServer() {
         typeof body.department === 'string' ? body.department : account.profile.department,
       yearOfStudy:
         typeof body.yearOfStudy === 'string' ? body.yearOfStudy : account.profile.yearOfStudy,
+      passoutYear:
+        typeof body.passoutYear === 'string' ? body.passoutYear : account.profile.passoutYear,
       upiNumber: typeof body.upiNumber === 'string' ? body.upiNumber : account.profile.upiNumber,
       campusStay:
         typeof body.campusStay === 'string' &&

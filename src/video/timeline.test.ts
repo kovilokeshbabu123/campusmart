@@ -7,11 +7,17 @@ import {
   CAMPUS_STAY_OPTIONS,
   ITEM_CONDITIONS,
   MARKETPLACE_ITEMS,
+  PASSOUT_YEARS,
   PICKUP_TIME_SLOTS,
   RETURN_TIME_SLOTS,
   SCENES,
   STUDY_YEARS,
   TOTAL_DURATION,
+  formatPassoutRange,
+  getYearsToPassoutLabel,
+  parsePassoutRange,
+  suggestPassoutRange,
+  suggestPassoutYear,
   VEMU_BLOCK_DIRECTORY,
   VEMU_COLLEGE_EVENTS,
   VEMU_DEPARTMENTS,
@@ -95,6 +101,7 @@ import {
   filterMeetingNotifications,
   doesMeetingAffectStudent,
   buildMeetingNotificationSmsMessage,
+  mergeMeetingLists,
   NOTIFICATION_CATEGORIES,
   createCampusNotification,
   addNotificationDeduplicated,
@@ -486,12 +493,14 @@ test('student ID card payload builds deterministic card ID and QR data with bloo
     yearOfStudy: STUDY_YEARS[2],
     upiNumber: '9876543210@ybl',
     bloodGroup: BLOOD_GROUPS[0],
-    campusStay: CAMPUS_STAY_OPTIONS[1],
+    campusStay: 'Boys Hostel',
+    passoutYear: '2028',
   });
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.equal(res.profile.bloodGroup, 'O+');
     assert.equal(res.profile.campusStay, 'Boys Hostel');
+    assert.equal(res.profile.passoutYear, '2028');
     const idMeta = buildStudentIdCardPayload(res.profile, 'https://vemu.campusmart.test');
     assert.equal(idMeta.cardId, 'VEMU-ID-234M1A0542');
     assert.equal(idMeta.academicValidity, '2025–2027');
@@ -506,8 +515,75 @@ test('student ID card payload builds deterministic card ID and QR data with bloo
       assert.equal(parsedId.upiNumber, '9876543210@ybl');
       assert.equal(parsedId.bloodGroup, 'O+');
       assert.equal(parsedId.campusStay, 'Boys Hostel');
+      assert.equal(parsedId.passoutYear, '2028');
     }
   }
+});
+
+test('registration supports Day Scholar, Hostel, Own Transport and years to passout helpers', () => {
+  assert.ok(CAMPUS_STAY_OPTIONS.includes('Day Scholar'));
+  assert.ok(CAMPUS_STAY_OPTIONS.includes('Hostel'));
+  assert.ok(CAMPUS_STAY_OPTIONS.includes('Own Transport'));
+  assert.ok(PASSOUT_YEARS.includes('2026') && PASSOUT_YEARS.includes('2030'));
+  assert.equal(suggestPassoutYear('1st Year', 2026), '2030');
+  assert.equal(suggestPassoutYear('3rd Year', 2026), '2028');
+  assert.equal(getYearsToPassoutLabel('2026', 2026), 'Passout year');
+  assert.equal(getYearsToPassoutLabel('2027', 2026), '1 year to passout');
+  assert.equal(getYearsToPassoutLabel('2029', 2026), '3 years to passout');
+  assert.equal(getYearsToPassoutLabel('2026–2031', 2026), '5 years to passout');
+  assert.equal(suggestPassoutRange('1st Year', 2026), '2026–2030');
+  assert.equal(suggestPassoutRange('3rd Year', 2026), '2024–2028');
+  assert.equal(formatPassoutRange('2026', '2031'), '2026–2031');
+  assert.deepEqual(parsePassoutRange('2026–2031', '1st Year', 2026), {
+    startYear: '2026',
+    endYear: '2031',
+  });
+
+  const ownTransportSignup = validateStudentAccountSignup({
+    fullName: 'Ravi Kumar',
+    rollNumber: '234M1A0555',
+    phoneNumber: '9876543211',
+    department: VEMU_DEPARTMENTS[0],
+    yearOfStudy: STUDY_YEARS[1],
+    passoutYear: '2026–2031',
+    campusStay: 'Own Transport',
+    upiNumber: '',
+    password: 'password123',
+    confirmPassword: 'password123',
+  });
+  assert.equal(ownTransportSignup.ok, true);
+  if (ownTransportSignup.ok) {
+    assert.equal(ownTransportSignup.profile.campusStay, 'Own Transport');
+    assert.equal(ownTransportSignup.profile.passoutYear, '2026–2031');
+    const idMeta = buildStudentIdCardPayload(ownTransportSignup.profile, 'https://vemu.campusmart.test');
+    assert.equal(idMeta.academicValidity, '2026–2031');
+    const parsedId = parseQrVerificationSearch(new URL(idMeta.qrPayload).search);
+    assert.equal(parsedId?.type, 'id');
+    if (parsedId?.type === 'id') {
+      assert.equal(parsedId.passoutYear, '2026–2031');
+      assert.equal(parsedId.academicValidity, '2026–2031');
+    }
+  }
+
+  const badPassout = validateAndRegisterStudent({
+    fullName: 'Ravi Kumar',
+    rollNumber: '234M1A0555',
+    phoneNumber: '9876543211',
+    department: VEMU_DEPARTMENTS[0],
+    yearOfStudy: STUDY_YEARS[1],
+    passoutYear: '1999',
+  });
+  assert.equal(badPassout.ok, false);
+
+  const invertedRange = validateAndRegisterStudent({
+    fullName: 'Ravi Kumar',
+    rollNumber: '234M1A0555',
+    phoneNumber: '9876543211',
+    department: VEMU_DEPARTMENTS[0],
+    yearOfStudy: STUDY_YEARS[1],
+    passoutYear: '2031–2026',
+  });
+  assert.equal(invertedRange.ok, false);
 });
 
 test('mobile SMS linking and sms: deep-link builders format +91 numbers and receipts cleanly', () => {
@@ -1922,10 +1998,64 @@ test('rent listings enforce deposit bounds, format period labels, filter cleanly
   }
 });
 
+test('mergeMeetingLists combines API and cloud meetings, preserves contactPhone, and sorts newest first', () => {
+  const apiOnly = validateAndCreateMeetingNotification({
+    authority: 'Principal',
+    issuerName: 'Dr. Naveen Kumar',
+    department: 'All Departments',
+    targetYears: 'All Years',
+    title: 'API Only Urgent Assembly',
+    schedule: 'Today · 3:00 PM',
+    venue: MEETING_VENUES[0],
+    urgency: 'Urgent',
+    agenda: 'Mandatory campus assembly for all students.',
+    contactPhone: '9876543210',
+    idSeed: 'api1',
+  });
+  const sharedApi = validateAndCreateMeetingNotification({
+    authority: 'HOD',
+    issuerName: 'HOD CSE',
+    department: 'CSE',
+    targetYears: '3rd Year',
+    title: 'Project Review',
+    schedule: 'Today · 2:00 PM',
+    venue: MEETING_VENUES[2],
+    urgency: 'Urgent',
+    agenda: 'Bring abstracts and lab record.',
+    contactPhone: '9123456789',
+    idSeed: 'shared1',
+  });
+  const cloudOnly = validateAndCreateMeetingNotification({
+    authority: 'HOD',
+    issuerName: 'HOD ECE',
+    department: 'ECE',
+    targetYears: '4th Year',
+    title: 'Placement Readiness Briefing',
+    schedule: 'Tomorrow · 10:00 AM',
+    venue: MEETING_VENUES[3],
+    urgency: 'Scheduled',
+    agenda: 'Carry updated resumes for verification.',
+    idSeed: 'cloud1',
+  });
+  assert.equal(apiOnly.ok && sharedApi.ok && cloudOnly.ok, true);
+  if (!apiOnly.ok || !sharedApi.ok || !cloudOnly.ok) return;
 
+  const mApiOnly = { ...apiOnly.meeting, createdAt: '2026-12-23T08:00:00.000Z' };
+  const mSharedApi = { ...sharedApi.meeting, createdAt: '2026-12-23T09:00:00.000Z' };
+  const mSharedCloud = {
+    ...sharedApi.meeting,
+    title: 'Project Review (Updated)',
+    contactPhone: undefined,
+    createdAt: '2026-12-23T09:30:00.000Z',
+  };
+  const mCloudOnly = { ...cloudOnly.meeting, createdAt: '2026-12-23T10:00:00.000Z' };
 
-
-
-
-
-
+  const merged = mergeMeetingLists([mApiOnly, mSharedApi], [mSharedCloud, mCloudOnly]);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(
+    merged.map((m) => m.id),
+    [mCloudOnly.id, mSharedCloud.id, mApiOnly.id],
+  );
+  assert.equal(merged[1].title, 'Project Review (Updated)');
+  assert.equal(merged[1].contactPhone, '9123456789');
+});

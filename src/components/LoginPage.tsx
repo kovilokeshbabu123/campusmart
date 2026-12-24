@@ -15,12 +15,17 @@ import {
 } from 'lucide-react';
 import { auth, googleProvider, saveStudentProfileToFirestore } from '../firebase';
 import {
+  BATCH_START_YEARS,
   BRAND_ASSETS,
   CAMPUS_STAY_OPTIONS,
   CampusStayOption,
+  PASSOUT_YEARS,
   STUDY_YEARS,
   StudentRegistration,
   VEMU_DEPARTMENTS,
+  formatPassoutRange,
+  parsePassoutRange,
+  suggestPassoutRange,
   validateAndRegisterStudent,
   validateStudentAccountSignup,
   validateStudentLoginInput,
@@ -56,8 +61,13 @@ export function LoginPage({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [department, setDepartment] = useState<string>(VEMU_DEPARTMENTS[0]);
   const [yearOfStudy, setYearOfStudy] = useState<string>(STUDY_YEARS[2]);
+  const [passoutYear, setPassoutYear] = useState<string>(suggestPassoutRange(STUDY_YEARS[2]));
   const [upiNumber, setUpiNumber] = useState('');
   const [campusStay, setCampusStay] = useState<CampusStayOption>(CAMPUS_STAY_OPTIONS[0]);
+  const { startYear: passoutStartYear, endYear: passoutEndYear } = parsePassoutRange(
+    passoutYear,
+    yearOfStudy,
+  );
   const [signupPassword, setSignupPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
@@ -141,6 +151,7 @@ export function LoginPage({
       phoneNumber,
       department,
       yearOfStudy,
+      passoutYear,
       upiNumber,
       campusStay,
       smsAlertsEnabled: true,
@@ -164,6 +175,7 @@ export function LoginPage({
           phoneNumber: check.profile.phoneNumber,
           department: check.profile.department,
           yearOfStudy: check.profile.yearOfStudy,
+          passoutYear: check.profile.passoutYear,
           upiNumber: check.profile.upiNumber,
           campusStay: check.profile.campusStay,
           smsAlertsEnabled: true,
@@ -201,6 +213,7 @@ export function LoginPage({
       phoneNumber,
       department,
       yearOfStudy,
+      passoutYear,
       upiNumber,
       campusStay,
       smsAlertsEnabled: true,
@@ -331,118 +344,187 @@ export function LoginPage({
                 </div>
 
                 <form noValidate onSubmit={handleCompleteGoogleProfile} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label
-                        htmlFor="gp-full-name"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        Full Name
-                      </label>
-                      <input
-                        id="gp-full-name"
-                        type="text"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Enter your full name"
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="gp-roll-number"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        VEMU Roll Number
-                      </label>
-                      <input
-                        id="gp-roll-number"
-                        type="text"
-                        value={rollNumber}
-                        onChange={(e) => setRollNumber(e.target.value)}
-                        placeholder="Enter VEMU roll number"
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
-                    </div>
-                  </div>
+                  <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label
+                            htmlFor="gp-full-name"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Full Name
+                          </label>
+                          <input
+                            id="gp-full-name"
+                            type="text"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Enter your full name"
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="gp-roll-number"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            VEMU Roll Number
+                          </label>
+                          <input
+                            id="gp-roll-number"
+                            type="text"
+                            value={rollNumber}
+                            onChange={(e) => setRollNumber(e.target.value)}
+                            placeholder="Enter VEMU roll number"
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                        </div>
+                      </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label
-                        htmlFor="gp-department"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        Department
-                      </label>
-                      <select
-                        id="gp-department"
-                        value={department}
-                        onChange={(e) => setDepartment(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      >
-                        {VEMU_DEPARTMENTS.map((dept) => (
-                          <option key={dept} value={dept}>
-                            {dept}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="gp-year"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        Year of Study
-                      </label>
-                      <select
-                        id="gp-year"
-                        value={yearOfStudy}
-                        onChange={(e) => setYearOfStudy(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      >
-                        {STUDY_YEARS.map((yr) => (
-                          <option key={yr} value={yr}>
-                            {yr}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label
+                            htmlFor="gp-department"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Department
+                          </label>
+                          <select
+                            id="gp-department"
+                            value={department}
+                            onChange={(e) => setDepartment(e.target.value)}
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          >
+                            {VEMU_DEPARTMENTS.map((dept) => (
+                              <option key={dept} value={dept}>
+                                {dept}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="gp-year"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Year of Study
+                          </label>
+                          <select
+                            id="gp-year"
+                            value={yearOfStudy}
+                            onChange={(e) => {
+                              const nextYear = e.target.value;
+                              setYearOfStudy(nextYear);
+                              setPassoutYear(suggestPassoutRange(nextYear));
+                            }}
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          >
+                            {STUDY_YEARS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label
-                        htmlFor="gp-phone"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        Phone Number
-                      </label>
-                      <input
-                        id="gp-phone"
-                        type="tel"
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value)}
-                        placeholder="Enter 10-digit mobile number"
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="gp-upi"
-                        className="block text-xs font-semibold text-slate-700 mb-1.5"
-                      >
-                        Payment UPI Number / ID (Optional)
-                      </label>
-                      <input
-                        id="gp-upi"
-                        type="text"
-                        value={upiNumber}
-                        onChange={(e) => setUpiNumber(e.target.value)}
-                        placeholder="Optional (e.g. name@ybl)"
-                        className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                      />
-                    </div>
-                  </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Years to Passout (Batch)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <select
+                              id="gp-passout-start"
+                              aria-label="Joining year"
+                              value={passoutStartYear}
+                              onChange={(e) =>
+                                setPassoutYear(formatPassoutRange(e.target.value, passoutEndYear))
+                              }
+                              className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            >
+                              {BATCH_START_YEARS.map((yr) => (
+                                <option key={yr} value={yr}>
+                                  {yr}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="text-slate-500 font-semibold" aria-hidden="true">
+                              –
+                            </span>
+                            <select
+                              id="gp-passout-end"
+                              aria-label="Passout year"
+                              value={passoutEndYear}
+                              onChange={(e) =>
+                                setPassoutYear(formatPassoutRange(passoutStartYear, e.target.value))
+                              }
+                              className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                            >
+                              {PASSOUT_YEARS.map((yr) => (
+                                <option key={yr} value={yr}>
+                                  {yr}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="gp-stay"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Campus Stay / Transport
+                          </label>
+                          <select
+                            id="gp-stay"
+                            value={campusStay}
+                            onChange={(e) => setCampusStay(e.target.value as CampusStayOption)}
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          >
+                            {CAMPUS_STAY_OPTIONS.map((stay) => (
+                              <option key={stay} value={stay}>
+                                {stay}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label
+                            htmlFor="gp-phone"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Phone Number
+                          </label>
+                          <input
+                            id="gp-phone"
+                            type="tel"
+                            value={phoneNumber}
+                            onChange={(e) => setPhoneNumber(e.target.value)}
+                            placeholder="Enter 10-digit mobile number"
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="gp-upi"
+                            className="block text-xs font-semibold text-slate-700 mb-1.5"
+                          >
+                            Payment UPI Number / ID (Optional)
+                          </label>
+                          <input
+                            id="gp-upi"
+                            type="text"
+                            value={upiNumber}
+                            onChange={(e) => setUpiNumber(e.target.value)}
+                            placeholder="Optional (e.g. name@ybl)"
+                            className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          />
+                        </div>
+                      </div>
+                  </>
 
                   {error && (
                     <div
@@ -674,7 +756,7 @@ export function LoginPage({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label
                           htmlFor="signup-department"
@@ -700,12 +782,16 @@ export function LoginPage({
                           htmlFor="signup-year"
                           className="block text-xs font-semibold text-slate-700 mb-1"
                         >
-                          Year
+                          Year of Study
                         </label>
                         <select
                           id="signup-year"
                           value={yearOfStudy}
-                          onChange={(e) => setYearOfStudy(e.target.value)}
+                          onChange={(e) => {
+                            const nextYear = e.target.value;
+                            setYearOfStudy(nextYear);
+                            setPassoutYear(suggestPassoutRange(nextYear));
+                          }}
                           className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           {STUDY_YEARS.map((yr) => (
@@ -715,15 +801,61 @@ export function LoginPage({
                           ))}
                         </select>
                       </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <span className="block text-xs font-semibold text-slate-700 mb-1">
+                          Years to Passout (e.g. 2026–2031)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            id="signup-passout-start"
+                            data-testid="signup-passout-start-select"
+                            aria-label="Joining year"
+                            value={passoutStartYear}
+                            onChange={(e) =>
+                              setPassoutYear(formatPassoutRange(e.target.value, passoutEndYear))
+                            }
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          >
+                            {BATCH_START_YEARS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-slate-500 font-semibold" aria-hidden="true">
+                            –
+                          </span>
+                          <select
+                            id="signup-passout-end"
+                            data-testid="signup-passout-select"
+                            aria-label="Passout year"
+                            value={passoutEndYear}
+                            onChange={(e) =>
+                              setPassoutYear(formatPassoutRange(passoutStartYear, e.target.value))
+                            }
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          >
+                            {PASSOUT_YEARS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
                       <div>
                         <label
                           htmlFor="signup-stay"
                           className="block text-xs font-semibold text-slate-700 mb-1"
                         >
-                          Campus Stay
+                          Campus Stay / Transport
                         </label>
                         <select
                           id="signup-stay"
+                          data-testid="signup-stay-select"
                           value={campusStay}
                           onChange={(e) => setCampusStay(e.target.value as CampusStayOption)}
                           className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"

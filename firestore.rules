@@ -61,6 +61,7 @@ service cloud.firestore {
           'phoneNumber',
           'department',
           'yearOfStudy',
+          'passoutYear',
           'upiNumber',
           'campusStay',
           'smsAlertsEnabled',
@@ -77,6 +78,7 @@ service cloud.firestore {
         data.phoneNumber is string && data.phoneNumber.matches('^[6-9][0-9]{9}$') &&
         data.department is string && data.department.size() >= 2 && data.department.size() <= 60 &&
         data.yearOfStudy is string && data.yearOfStudy.size() >= 2 && data.yearOfStudy.size() <= 30 &&
+        (!('passoutYear' in data) || (data.passoutYear is string && data.passoutYear.size() >= 4 && data.passoutYear.size() <= 15 && data.passoutYear.matches('^20[2-3][0-9]((-|–)20[2-3][0-9])?$'))) &&
         data.upiNumber is string && (data.upiNumber.size() == 0 || (data.upiNumber.size() >= 5 && data.upiNumber.size() <= 80)) &&
         (!('campusStay' in data) || (data.campusStay is string && data.campusStay.size() <= 60)) &&
         data.smsAlertsEnabled is bool &&
@@ -635,6 +637,7 @@ service cloud.firestore {
               'phoneNumber',
               'department',
               'yearOfStudy',
+              'passoutYear',
               'upiNumber',
               'campusStay',
               'smsAlertsEnabled',

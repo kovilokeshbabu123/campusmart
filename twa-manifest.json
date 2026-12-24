@@ -35,6 +35,6 @@
   "enableSiteSettingsShortcut": "true",
   "isChromeOSOnly": false,
   "orientation": "portrait",
-  "appVersionName": "1.0.0",
-  "appVersionCode": 1
+  "appVersionName": "1.2.0",
+  "appVersionCode": 3
 }

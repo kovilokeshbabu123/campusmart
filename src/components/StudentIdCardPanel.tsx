@@ -10,16 +10,21 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BATCH_START_YEARS,
   BLOOD_GROUPS,
   BRAND_ASSETS,
   CAMPUS_STAY_OPTIONS,
   CampusStayOption,
+  PASSOUT_YEARS,
   STUDY_YEARS,
   StudentRegistration,
   VEMU_DEPARTMENTS,
   buildIdCardSmsMessage,
   buildStudentIdCardPayload,
+  formatPassoutRange,
   isSafeUploadedImageDataUrl,
+  parsePassoutRange,
+  suggestPassoutRange,
   validateAndRegisterStudent,
 } from '../video/timeline';
 import { SmsAlertAction } from './SmsAlertAction';
@@ -52,6 +57,9 @@ export function StudentIdCardPanel({
   const [phoneNumber, setPhoneNumber] = useState(profile?.phoneNumber ?? '');
   const [department, setDepartment] = useState(profile?.department ?? VEMU_DEPARTMENTS[0]);
   const [yearOfStudy, setYearOfStudy] = useState(profile?.yearOfStudy ?? STUDY_YEARS[2]);
+  const [passoutYear, setPassoutYear] = useState(
+    profile?.passoutYear ?? suggestPassoutRange(profile?.yearOfStudy ?? STUDY_YEARS[2]),
+  );
   const [upiNumber, setUpiNumber] = useState(profile?.upiNumber ?? '');
   const [bloodGroup, setBloodGroup] = useState(profile?.bloodGroup ?? BLOOD_GROUPS[0]);
   const [campusStay, setCampusStay] = useState<CampusStayOption>(
@@ -63,6 +71,10 @@ export function StudentIdCardPanel({
   const [error, setError] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const { startYear: passoutStartYear, endYear: passoutEndYear } = parsePassoutRange(
+    passoutYear,
+    yearOfStudy,
+  );
 
   useEffect(() => {
     if (profile) {
@@ -71,6 +83,7 @@ export function StudentIdCardPanel({
       setPhoneNumber(profile.phoneNumber);
       setDepartment(profile.department);
       setYearOfStudy(profile.yearOfStudy);
+      setPassoutYear(profile.passoutYear ?? suggestPassoutRange(profile.yearOfStudy));
       setUpiNumber(profile.upiNumber);
       setBloodGroup(profile.bloodGroup ?? BLOOD_GROUPS[0]);
       setCampusStay(profile.campusStay ?? CAMPUS_STAY_OPTIONS[0]);
@@ -80,6 +93,7 @@ export function StudentIdCardPanel({
       setFullName('');
       setRollNumber('');
       setPhoneNumber('');
+      setPassoutYear(suggestPassoutRange(STUDY_YEARS[2]));
       setUpiNumber('');
       setPhotoDataUrl('');
       setSmsAlertsEnabled(true);
@@ -96,6 +110,7 @@ export function StudentIdCardPanel({
       phoneNumber: phoneNumber.trim(),
       department,
       yearOfStudy,
+      passoutYear,
       upiNumber: upiNumber.trim(),
       bloodGroup,
       campusStay,
@@ -109,6 +124,7 @@ export function StudentIdCardPanel({
     phoneNumber,
     department,
     yearOfStudy,
+    passoutYear,
     upiNumber,
     bloodGroup,
     campusStay,
@@ -176,6 +192,7 @@ export function StudentIdCardPanel({
       phoneNumber,
       department,
       yearOfStudy,
+      passoutYear,
       upiNumber,
       bloodGroup,
       campusStay,
@@ -277,9 +294,13 @@ export function StudentIdCardPanel({
 
     ctx.fillStyle = '#334155';
     ctx.font = '600 20px sans-serif';
-    ctx.fillText(`${target.department} · ${target.yearOfStudy}`, 244, 310);
+    ctx.fillText(
+      `${target.department} · ${target.yearOfStudy}${target.passoutYear ? ` · ${target.passoutYear}` : ''}`,
+      244,
+      310,
+    );
     ctx.fillText(`Phone: +91 ${target.phoneNumber}`, 244, 346);
-    ctx.fillText(`Campus Stay: ${target.campusStay ?? 'Day Scholar'} · Blood: ${target.bloodGroup ?? 'O+'}`, 244, 382);
+    ctx.fillText(`Stay: ${target.campusStay ?? 'Day Scholar'} · Blood: ${target.bloodGroup ?? 'O+'}`, 244, 382);
     ctx.fillText(
       target.upiNumber ? `Payment UPI: ${target.upiNumber}` : 'Payment UPI: Optional (not linked)',
       244,
@@ -418,12 +439,80 @@ export function StudentIdCardPanel({
               <select
                 id="idcard-year"
                 value={yearOfStudy}
-                onChange={(e) => setYearOfStudy(e.target.value)}
+                onChange={(e) => {
+                  const nextYear = e.target.value;
+                  setYearOfStudy(nextYear);
+                  setPassoutYear(suggestPassoutRange(nextYear));
+                }}
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {STUDY_YEARS.map((yr) => (
                   <option key={yr} value={yr}>
                     {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Years to Passout (e.g. 2026–2031)
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  id="idcard-passout-start"
+                  aria-label="Joining year"
+                  value={passoutStartYear}
+                  onChange={(e) =>
+                    setPassoutYear(formatPassoutRange(e.target.value, passoutEndYear))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {BATCH_START_YEARS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-500 font-semibold" aria-hidden="true">
+                  –
+                </span>
+                <select
+                  id="idcard-passout-year"
+                  aria-label="Passout year"
+                  value={passoutEndYear}
+                  onChange={(e) =>
+                    setPassoutYear(formatPassoutRange(passoutStartYear, e.target.value))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {PASSOUT_YEARS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="idcard-campus-stay"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Campus Stay / Transport
+              </label>
+              <select
+                id="idcard-campus-stay"
+                value={campusStay}
+                onChange={(e) => setCampusStay(e.target.value as CampusStayOption)}
+                className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {CAMPUS_STAY_OPTIONS.map((stay) => (
+                  <option key={stay} value={stay}>
+                    {stay}
                   </option>
                 ))}
               </select>
@@ -454,29 +543,6 @@ export function StudentIdCardPanel({
 
             <div>
               <label
-                htmlFor="idcard-campus-stay"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Campus Stay
-              </label>
-              <select
-                id="idcard-campus-stay"
-                value={campusStay}
-                onChange={(e) => setCampusStay(e.target.value as CampusStayOption)}
-                className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              >
-                {CAMPUS_STAY_OPTIONS.map((stay) => (
-                  <option key={stay} value={stay}>
-                    {stay}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
                 htmlFor="idcard-phone-number"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
@@ -494,25 +560,25 @@ export function StudentIdCardPanel({
                 />
               </div>
             </div>
+          </div>
 
-            <div>
-              <label
-                htmlFor="idcard-upi-number"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Payment UPI Number / UPI ID (Optional)
-              </label>
-              <div className="relative">
-                <QrCode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="idcard-upi-number"
-                  type="text"
-                  value={upiNumber}
-                  onChange={(e) => setUpiNumber(e.target.value)}
-                  placeholder="Optional (e.g. name@ybl)"
-                  className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
+          <div>
+            <label
+              htmlFor="idcard-upi-number"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              Payment UPI Number / UPI ID (Optional)
+            </label>
+            <div className="relative">
+              <QrCode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="idcard-upi-number"
+                type="text"
+                value={upiNumber}
+                onChange={(e) => setUpiNumber(e.target.value)}
+                placeholder="Optional (e.g. name@ybl)"
+                className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
             </div>
           </div>
 
@@ -710,6 +776,12 @@ export function StudentIdCardPanel({
                         <span>{previewProfile.department}</span>
                         <span aria-hidden="true">·</span>
                         <span>{previewProfile.yearOfStudy}</span>
+                        {previewProfile.passoutYear && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{previewProfile.passoutYear}</span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>{previewProfile.campusStay ?? CAMPUS_STAY_OPTIONS[0]}</span>
                       </div>

@@ -870,13 +870,121 @@ export const BLOOD_GROUPS: readonly string[] = [
   'AB-',
 ];
 
-export type CampusStayOption = 'Day Scholar' | 'Boys Hostel' | 'Girls Hostel';
+export type CampusStayOption =
+  | 'Day Scholar'
+  | 'Hostel'
+  | 'Own Transport'
+  | 'Boys Hostel'
+  | 'Girls Hostel';
 
 export const CAMPUS_STAY_OPTIONS: readonly CampusStayOption[] = [
   'Day Scholar',
+  'Hostel',
+  'Own Transport',
   'Boys Hostel',
   'Girls Hostel',
 ];
+
+export const BATCH_START_YEARS: readonly string[] = [
+  '2022',
+  '2023',
+  '2024',
+  '2025',
+  '2026',
+  '2027',
+];
+
+export const PASSOUT_YEARS: readonly string[] = [
+  '2026',
+  '2027',
+  '2028',
+  '2029',
+  '2030',
+  '2031',
+  '2032',
+];
+
+export const PASSOUT_BATCH_RANGES: readonly string[] = [
+  '2022–2026',
+  '2023–2027',
+  '2024–2028',
+  '2025–2029',
+  '2026–2030',
+  '2026–2031',
+];
+
+const PASSOUT_RANGE_REGEX = /^(20[2-3]\d)(?:[–-](20[2-3]\d))?$/;
+
+export function suggestPassoutYear(yearOfStudy: string, currentYear = new Date().getFullYear()): string {
+  const yearsLeftMap: Record<string, number> = {
+    '1st Year': 4,
+    '2nd Year': 3,
+    '3rd Year': 2,
+    '4th Year': 1,
+  };
+  const offset = yearsLeftMap[yearOfStudy] ?? 2;
+  const target = String(currentYear + offset);
+  return PASSOUT_YEARS.includes(target) ? target : PASSOUT_YEARS[PASSOUT_YEARS.length - 1];
+}
+
+export function suggestBatchStartYear(yearOfStudy: string, currentYear = new Date().getFullYear()): string {
+  const completedYearsMap: Record<string, number> = {
+    '1st Year': 0,
+    '2nd Year': 1,
+    '3rd Year': 2,
+    '4th Year': 3,
+  };
+  const offset = completedYearsMap[yearOfStudy] ?? 2;
+  const target = String(currentYear - offset);
+  return BATCH_START_YEARS.includes(target) ? target : BATCH_START_YEARS[0];
+}
+
+export function suggestPassoutRange(yearOfStudy: string, currentYear = new Date().getFullYear()): string {
+  const start = suggestBatchStartYear(yearOfStudy, currentYear);
+  const end = suggestPassoutYear(yearOfStudy, currentYear);
+  return `${start}–${end}`;
+}
+
+export function formatPassoutRange(startYear: string, endYear: string): string {
+  return `${startYear.trim()}–${endYear.trim()}`;
+}
+
+export function parsePassoutRange(
+  passoutValue?: string,
+  fallbackYearOfStudy = '3rd Year',
+  currentYear = new Date().getFullYear(),
+): { startYear: string; endYear: string } {
+  const trimmed = (passoutValue ?? '').trim();
+  const match = PASSOUT_RANGE_REGEX.exec(trimmed);
+  if (match) {
+    const [, first, second] = match;
+    if (second) {
+      return { startYear: first, endYear: second };
+    }
+    const startGuess = String(Math.max(2022, Number(first) - 4));
+    return {
+      startYear: BATCH_START_YEARS.includes(startGuess) ? startGuess : suggestBatchStartYear(fallbackYearOfStudy, currentYear),
+      endYear: first,
+    };
+  }
+  return {
+    startYear: suggestBatchStartYear(fallbackYearOfStudy, currentYear),
+    endYear: suggestPassoutYear(fallbackYearOfStudy, currentYear),
+  };
+}
+
+export function getYearsToPassoutLabel(
+  passoutYear?: string,
+  currentYear = new Date().getFullYear(),
+): string {
+  if (!passoutYear) return '';
+  const match = PASSOUT_RANGE_REGEX.exec(passoutYear.trim());
+  const yr = match ? Number(match[2] ?? match[1]) : Number(passoutYear.trim());
+  if (!Number.isInteger(yr) || yr < 2020 || yr > 2040) return '';
+  const diff = yr - currentYear;
+  if (diff <= 0) return 'Passout year';
+  return diff === 1 ? '1 year to passout' : `${diff} years to passout`;
+}
 
 export interface StudentRegistration {
   fullName: string;
@@ -884,6 +992,7 @@ export interface StudentRegistration {
   phoneNumber: string;
   department: string;
   yearOfStudy: string;
+  passoutYear?: string;
   upiNumber: string;
   bloodGroup?: string;
   campusStay?: CampusStayOption;
@@ -904,7 +1013,10 @@ export function buildStudentIdCardPayload(
 ): StudentIdCardMetadata {
   const roll = profile.rollNumber.trim().toUpperCase();
   const cardId = `VEMU-ID-${roll}`;
-  const academicValidity = '2025–2027';
+  const academicValidity =
+    profile.passoutYear && /^20[2-3]\d[–-]20[2-3]\d$/.test(profile.passoutYear.trim())
+      ? profile.passoutYear.trim().replace('-', '–')
+      : '2025–2027';
   const origin = (
     baseUrl && baseUrl.trim().length > 0 ? baseUrl : 'https://campusmart-vemu.app'
   ).replace(/\/+$/, '');
@@ -919,6 +1031,7 @@ export function buildStudentIdCardPayload(
     ...(profile.upiNumber.trim() ? { upi: profile.upiNumber.trim() } : {}),
     blood: profile.bloodGroup ?? 'O+',
     stay: profile.campusStay ?? 'Day Scholar',
+    ...(profile.passoutYear ? { passout: profile.passoutYear } : {}),
   });
   const qrPayload = `${origin}/?${params.toString()}`;
   return {
@@ -940,6 +1053,7 @@ export type QrVerificationData =
       upiNumber: string;
       bloodGroup: string;
       campusStay: string;
+      passoutYear?: string;
       academicValidity: string;
     }
   | {
@@ -971,6 +1085,7 @@ export function parseQrVerificationSearch(search: string): QrVerificationData | 
     const fullName = (params.get('name') ?? '').trim();
     if (!rollNumber || !fullName) return null;
     const cardId = (params.get('card') ?? `VEMU-ID-${rollNumber}`).trim();
+    const rawPassoutParam = (params.get('passout') ?? '').trim().replace('-', '–');
     return {
       type: 'id',
       cardId,
@@ -982,7 +1097,8 @@ export function parseQrVerificationSearch(search: string): QrVerificationData | 
       upiNumber: (params.get('upi') ?? '').trim(),
       bloodGroup: (params.get('blood') ?? 'O+').trim(),
       campusStay: (params.get('stay') ?? 'Day Scholar').trim(),
-      academicValidity: '2025–2027',
+      ...(rawPassoutParam ? { passoutYear: rawPassoutParam } : {}),
+      academicValidity: /^20[2-3]\d–20[2-3]\d$/.test(rawPassoutParam) ? rawPassoutParam : '2025–2027',
     };
   }
 
@@ -1125,6 +1241,7 @@ export function validateAndRegisterStudent(input: {
   phoneNumber: string;
   department: string;
   yearOfStudy: string;
+  passoutYear?: string;
   upiNumber?: string;
   bloodGroup?: string;
   campusStay?: CampusStayOption;
@@ -1136,6 +1253,8 @@ export function validateAndRegisterStudent(input: {
   const phoneNumber = normalizeIndianPhone(input.phoneNumber);
   const rawUpi = (input.upiNumber ?? '').trim();
   const upiCheck = rawUpi.length > 0 ? validateUpiIdentifier(rawUpi) : null;
+  const rawPassout = (input.passoutYear ?? '').trim().replace('-', '–');
+  const passoutYear = rawPassout.length > 0 ? rawPassout : undefined;
   const bloodGroup = input.bloodGroup?.trim() || undefined;
   const campusStay = input.campusStay || undefined;
   const rawPhoto = input.photoDataUrl?.trim() || '';
@@ -1157,6 +1276,15 @@ export function validateAndRegisterStudent(input: {
   if (!/^[6-9]\d{9}$/.test(phoneNumber)) {
     return { ok: false, error: 'Enter a valid 10-digit student phone number.' };
   }
+  if (passoutYear) {
+    const passoutMatch = PASSOUT_RANGE_REGEX.exec(passoutYear);
+    if (!passoutMatch) {
+      return { ok: false, error: 'Select valid years to passout (e.g. 2026–2031).' };
+    }
+    if (passoutMatch[2] && Number(passoutMatch[2]) < Number(passoutMatch[1])) {
+      return { ok: false, error: 'Passout year must be equal to or after the joining year.' };
+    }
+  }
   if (upiCheck && !upiCheck.ok) {
     return {
       ok: false,
@@ -1173,6 +1301,7 @@ export function validateAndRegisterStudent(input: {
       phoneNumber,
       department: input.department,
       yearOfStudy: input.yearOfStudy,
+      ...(passoutYear ? { passoutYear } : {}),
       upiNumber: upiCheck && upiCheck.ok ? upiCheck.normalized : '',
       ...(bloodGroup ? { bloodGroup } : {}),
       ...(campusStay ? { campusStay } : {}),
@@ -2882,6 +3011,7 @@ export function validateStudentAccountSignup(input: {
   phoneNumber: string;
   department: string;
   yearOfStudy: string;
+  passoutYear?: string;
   upiNumber?: string;
   campusStay?: CampusStayOption;
   smsAlertsEnabled?: boolean;
@@ -2894,6 +3024,7 @@ export function validateStudentAccountSignup(input: {
     phoneNumber: input.phoneNumber,
     department: input.department,
     yearOfStudy: input.yearOfStudy,
+    passoutYear: input.passoutYear,
     upiNumber: input.upiNumber ?? '',
     campusStay: input.campusStay,
     smsAlertsEnabled: input.smsAlertsEnabled,
@@ -3084,6 +3215,35 @@ export function buildMeetingNotificationSmsMessage(meeting: MeetingNotification)
   const deptLabel =
     meeting.authority === 'HOD' ? `${meeting.department} HOD` : 'Principal';
   return `[VEMU ${deptLabel} · ${meeting.urgency.toUpperCase()}] Meeting: "${meeting.title}" (${meeting.targetYears}) on ${meeting.schedule} at ${meeting.venue}. Called by ${meeting.issuerName}. Agenda: ${meeting.agenda}`;
+}
+
+export function mergeMeetingLists(
+  apiMeetings: readonly MeetingNotification[],
+  cloudMeetings: readonly MeetingNotification[],
+): MeetingNotification[] {
+  const merged = new Map<string, MeetingNotification>();
+  for (const mtg of apiMeetings) {
+    merged.set(mtg.id, mtg);
+  }
+  for (const mtg of cloudMeetings) {
+    const existing = merged.get(mtg.id);
+    if (existing) {
+      merged.set(mtg.id, {
+        ...existing,
+        ...mtg,
+        ...(existing.contactPhone && !mtg.contactPhone
+          ? { contactPhone: existing.contactPhone }
+          : {}),
+      });
+    } else {
+      merged.set(mtg.id, mtg);
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => {
+    const timeA = Date.parse(a.createdAt || '') || 0;
+    const timeB = Date.parse(b.createdAt || '') || 0;
+    return timeB - timeA;
+  });
 }
 
 // ==========================================
@@ -3467,8 +3627,8 @@ export function isGoogleMapsQuotaError(error: unknown): boolean {
   );
 }
 
-export const APP_VERSION = '1.1.0';
-export const APP_VERSION_CODE = 2;
+export const APP_VERSION = '1.2.0';
+export const APP_VERSION_CODE = 3;
 
 export interface AppVersionInfo {
   version: string;
@@ -3483,7 +3643,15 @@ export interface AppReleaseNote {
 
 export const APP_RELEASE_NOTES: readonly AppReleaseNote[] = [
   {
-    version: APP_VERSION,
+    version: '1.2.0',
+    highlights: [
+      'Instant HOD & Principal meeting sync combining server and live cloud circulars without overwriting updates',
+      'More reliable Firestore connectivity with forced long-polling and no-store meeting fetches',
+      'Clearer staff passcode prompts on meeting deletion, plus streamlined student-focused navigation',
+    ],
+  },
+  {
+    version: '1.1.0',
     highlights: [
       'Automatic version checks and one-tap refresh when a new release is deployed',
       'Interactive VEMU Campus Google Map with nearby search and directions',
@@ -3579,10 +3747,3 @@ export function buildGoogleMapsDirectionsUrl(options: {
   params.set('travelmode', options.travelMode === 'WALKING' ? 'walking' : 'driving');
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
-
-
-
-
-
-
-

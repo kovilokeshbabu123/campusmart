@@ -1,9 +1,16 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { BadgeCheck, Phone, QrCode, UserCheck, X } from 'lucide-react';
 import {
+  BATCH_START_YEARS,
+  CAMPUS_STAY_OPTIONS,
+  CampusStayOption,
+  PASSOUT_YEARS,
   STUDY_YEARS,
   StudentRegistration,
   VEMU_DEPARTMENTS,
+  formatPassoutRange,
+  parsePassoutRange,
+  suggestPassoutRange,
   validateAndRegisterStudent,
 } from '../video/timeline';
 
@@ -27,9 +34,19 @@ export function StudentRegistrationPanel({
   const [phoneNumber, setPhoneNumber] = useState(profile?.phoneNumber ?? '');
   const [department, setDepartment] = useState(profile?.department ?? VEMU_DEPARTMENTS[0]);
   const [yearOfStudy, setYearOfStudy] = useState(profile?.yearOfStudy ?? STUDY_YEARS[2]);
+  const [passoutYear, setPassoutYear] = useState(
+    profile?.passoutYear ?? suggestPassoutRange(profile?.yearOfStudy ?? STUDY_YEARS[2]),
+  );
+  const [campusStay, setCampusStay] = useState<CampusStayOption>(
+    profile?.campusStay ?? CAMPUS_STAY_OPTIONS[0],
+  );
   const [upiNumber, setUpiNumber] = useState(profile?.upiNumber ?? '');
   const [smsAlertsEnabled, setSmsAlertsEnabled] = useState(profile?.smsAlertsEnabled ?? true);
   const [error, setError] = useState<string | null>(null);
+  const { startYear: passoutStartYear, endYear: passoutEndYear } = parsePassoutRange(
+    passoutYear,
+    yearOfStudy,
+  );
 
   useEffect(() => {
     if (profile) {
@@ -38,12 +55,16 @@ export function StudentRegistrationPanel({
       setPhoneNumber(profile.phoneNumber);
       setDepartment(profile.department);
       setYearOfStudy(profile.yearOfStudy);
+      setPassoutYear(profile.passoutYear ?? suggestPassoutRange(profile.yearOfStudy));
+      setCampusStay(profile.campusStay ?? CAMPUS_STAY_OPTIONS[0]);
       setUpiNumber(profile.upiNumber);
       setSmsAlertsEnabled(profile.smsAlertsEnabled ?? true);
     } else {
       setFullName('');
       setRollNumber('');
       setPhoneNumber('');
+      setPassoutYear(suggestPassoutRange(STUDY_YEARS[2]));
+      setCampusStay(CAMPUS_STAY_OPTIONS[0]);
       setUpiNumber('');
       setSmsAlertsEnabled(true);
     }
@@ -57,6 +78,8 @@ export function StudentRegistrationPanel({
       phoneNumber,
       department,
       yearOfStudy,
+      passoutYear,
+      campusStay,
       upiNumber,
       smsAlertsEnabled,
     });
@@ -163,12 +186,80 @@ export function StudentRegistrationPanel({
               <select
                 id="reg-year"
                 value={yearOfStudy}
-                onChange={(e) => setYearOfStudy(e.target.value)}
+                onChange={(e) => {
+                  const nextYear = e.target.value;
+                  setYearOfStudy(nextYear);
+                  setPassoutYear(suggestPassoutRange(nextYear));
+                }}
                 className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {STUDY_YEARS.map((yr) => (
                   <option key={yr} value={yr}>
                     {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Years to Passout (e.g. 2026–2031)
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  id="reg-passout-start"
+                  aria-label="Joining year"
+                  value={passoutStartYear}
+                  onChange={(e) =>
+                    setPassoutYear(formatPassoutRange(e.target.value, passoutEndYear))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {BATCH_START_YEARS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-500 font-semibold" aria-hidden="true">
+                  –
+                </span>
+                <select
+                  id="reg-passout-year"
+                  aria-label="Passout year"
+                  value={passoutEndYear}
+                  onChange={(e) =>
+                    setPassoutYear(formatPassoutRange(passoutStartYear, e.target.value))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {PASSOUT_YEARS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="reg-campus-stay"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Campus Stay / Transport
+              </label>
+              <select
+                id="reg-campus-stay"
+                value={campusStay}
+                onChange={(e) => setCampusStay(e.target.value as CampusStayOption)}
+                className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {CAMPUS_STAY_OPTIONS.map((stay) => (
+                  <option key={stay} value={stay}>
+                    {stay}
                   </option>
                 ))}
               </select>
@@ -286,6 +377,20 @@ export function StudentRegistrationPanel({
                 </div>
 
                 <div className="pt-3 border-t border-white/15 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-emerald-200/80">Campus Stay / Transport</span>
+                    <span className="font-semibold text-white">
+                      {profile.campusStay ?? CAMPUS_STAY_OPTIONS[0]}
+                    </span>
+                  </div>
+                  {profile.passoutYear && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-emerald-200/80">Years to Passout</span>
+                      <span className="font-mono font-semibold text-white">
+                        {profile.passoutYear}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-emerald-200/80">Phone Number</span>
                     <span className="font-mono font-semibold text-white">

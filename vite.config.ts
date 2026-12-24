@@ -15,7 +15,7 @@ function readPackageVersion(): string {
   } catch {
     // fall back to default
   }
-  return '1.1.0';
+  return '1.2.0';
 }
 
 export default defineConfig(({command, mode}) => {

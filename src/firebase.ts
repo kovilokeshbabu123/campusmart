@@ -6,7 +6,7 @@ import {
   doc,
   getDoc,
   getDocFromServer,
-  getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   query,
@@ -33,7 +33,11 @@ import {
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  { experimentalForceLongPolling: true },
+  firebaseConfig.firestoreDatabaseId,
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -135,6 +139,9 @@ export async function fetchStudentProfileFromFirestore(
       phoneNumber: data.phoneNumber,
       department: data.department,
       yearOfStudy: data.yearOfStudy,
+      ...(typeof data.passoutYear === 'string' && /^20[2-3]\d([–-]20[2-3]\d)?$/.test(data.passoutYear)
+        ? { passoutYear: data.passoutYear }
+        : {}),
       upiNumber: typeof data.upiNumber === 'string' ? data.upiNumber : '',
       ...(typeof data.campusStay === 'string' &&
       (CAMPUS_STAY_OPTIONS as readonly string[]).includes(data.campusStay)
@@ -165,6 +172,9 @@ export async function saveStudentProfileToFirestore(
       phoneNumber: profile.phoneNumber.trim(),
       department: profile.department.trim().slice(0, 60),
       yearOfStudy: profile.yearOfStudy.trim().slice(0, 30),
+      ...(profile.passoutYear && /^20[2-3]\d([–-]20[2-3]\d)?$/.test(profile.passoutYear.trim())
+        ? { passoutYear: profile.passoutYear.trim() }
+        : {}),
       upiNumber: (profile.upiNumber ?? '').trim().slice(0, 80),
       ...(profile.campusStay ? { campusStay: profile.campusStay.trim().slice(0, 60) } : {}),
       smsAlertsEnabled: profile.smsAlertsEnabled ?? true,

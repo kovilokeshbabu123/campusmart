@@ -98,6 +98,10 @@ interface MarketplacePreviewProps {
     spot: string;
     nonce: number;
   } | null;
+  externalCategoryRequest?: {
+    category: Exclude<MarketplaceCategory, 'All'>;
+    nonce: number;
+  } | null;
   sellPrefill?: SellItemPrefill | null;
   studentProfile?: StudentRegistration | null;
   onStudentProfileChange?: (profile: StudentRegistration | null) => void;
@@ -109,6 +113,7 @@ interface MarketplacePreviewProps {
 export function MarketplacePreview({
   externalPanelRequest = null,
   externalPickupSpotRequest = null,
+  externalCategoryRequest = null,
   sellPrefill = null,
   studentProfile: controlledProfile,
   onStudentProfileChange,
@@ -243,6 +248,12 @@ export function MarketplacePreview({
       setPickupSpotFilter(externalPickupSpotRequest.spot);
     }
   }, [externalPickupSpotRequest]);
+
+  useEffect(() => {
+    if (externalCategoryRequest && externalCategoryRequest.nonce > 0) {
+      setCategory(externalCategoryRequest.category);
+    }
+  }, [externalCategoryRequest]);
 
   useEffect(() => {
     if (sellPrefill && typeof sellPrefill.nonce === 'number' && sellPrefill.nonce > 0) {
